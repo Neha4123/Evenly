@@ -9,7 +9,7 @@ import {
   parseExpenseWithAi,
   scanBillWithAi,
 } from '../lib/ai';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSupabaseConfigured, loadRuntimeSupabaseConfig, supabase } from '../lib/supabase';
 import type {
   AdminNotificationOverview,
   DataState,
@@ -924,9 +924,14 @@ export async function bootStore() {
   });
 
   if (!supabase) {
-    state = { ...state, authChecked: true };
-    emit();
-    return;
+    const loaded = await loadRuntimeSupabaseConfig();
+    if (!loaded || !supabase) {
+      state = { ...state, authChecked: true };
+      emit();
+      return;
+    }
+    state = { ...state, syncState: 'saved', authChecked: false };
+    emit(true);
   }
 
   if (!authSubscribed) {
@@ -1002,6 +1007,7 @@ export async function signInWithEmail(email: string, password: string): Promise<
   const cleanEmail = email.trim().toLowerCase();
   if (!isValidEmail(cleanEmail)) return 'Enter a valid email address.';
   if (!password || password.length < 6) return 'Enter your password.';
+  if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return 'Live accounts require Supabase environment variables.';
   try {
     const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
@@ -1031,6 +1037,7 @@ export async function signUpWithEmail(
     return { error: 'Enter a valid phone number if you want WhatsApp updates, or leave the box unchecked.' };
   }
   if (!password || password.length < 8) return { error: 'Use a password of at least 8 characters.' };
+  if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
   try {
     const { data, error } = await supabase.auth.signUp({
@@ -1092,6 +1099,7 @@ export async function verifyEmailOtp(
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
   const otpErr = validateOtpCode(code);
   if (otpErr) return { error: otpErr };
+  if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
 
   try {
@@ -1136,6 +1144,7 @@ export async function resendEmailOtp(
     const wait = getResendRemainingSec(state.otpSentAt, Date.now(), OTP_RESEND_COOLDOWN_SEC);
     return { error: `Please wait ${wait}s before requesting a new code.` };
   }
+  if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
 
   try {
@@ -1156,6 +1165,7 @@ export async function resendEmailOtp(
 export async function sendPasswordReset(email: string): Promise<{ error: string; message?: string }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
+  if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
   try {
     const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;

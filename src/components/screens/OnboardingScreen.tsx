@@ -342,11 +342,11 @@ export function OnboardingScreen() {
           />
           <Title text={heading} focus={false} />
           {!isSupabaseConfigured ? (
-            <>
-              <p className="small muted">
-                Live email accounts require Supabase environment variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`).
-              </p>
-            </>
+            <p className="small muted">
+              Live email sign-in isn&apos;t connected on this deployment yet. Add{' '}
+              <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> in your
+              environment settings and redeploy or restart.
+            </p>
           ) : (
             <form className="stack" onSubmit={(e) => void handleAuthSubmit(e)}>
               {isSignUp ? (

@@ -30,6 +30,27 @@ const SUPABASE_KEY = (
 ).trim();
 const LIVE_AUTH_REQUIRED = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
+function isSafePublicSupabaseKey(key: string): boolean {
+  if (!key || key.startsWith('sb_secret_')) return false;
+  if (key.startsWith('sb_publishable_')) return true;
+  const parts = key.split('.');
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+        role?: string;
+      };
+      if (payload?.role && payload.role !== 'anon') return false;
+      return payload?.role === 'anon';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+const PUBLIC_SUPABASE_URL = SUPABASE_URL.startsWith('https://') ? SUPABASE_URL : '';
+const PUBLIC_SUPABASE_KEY = isSafePublicSupabaseKey(SUPABASE_KEY) ? SUPABASE_KEY : '';
+
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024; // ~3.75MB binary image
 
@@ -304,13 +325,20 @@ async function createServer() {
   app.set('trust proxy', 1);
 
   // Security headers (preserve AI Studio preview iframe compatibility)
-  const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : 'https://*.supabase.co';
-  const supabaseWsOrigin = SUPABASE_URL
+  const supabaseOrigin = (() => {
+    try {
+      return PUBLIC_SUPABASE_URL ? new URL(PUBLIC_SUPABASE_URL).origin : 'https://*.supabase.co';
+    } catch {
+      return 'https://*.supabase.co';
+    }
+  })();
+  const supabaseWsOrigin = supabaseOrigin.startsWith('http')
     ? supabaseOrigin.replace(/^http/, 'ws')
     : 'wss://*.supabase.co';
   const appUrlOrigin = (() => {
+    const raw = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '';
     try {
-      return process.env.APP_URL ? new URL(process.env.APP_URL).origin : '';
+      return raw ? new URL(raw).origin : '';
     } catch {
       return '';
     }
@@ -377,6 +405,16 @@ async function createServer() {
       ok: true,
       aiConfigured: HAS_GEMINI_KEY,
       supabaseAuthRequired: LIVE_AUTH_REQUIRED,
+    });
+  });
+
+  app.get('/api/config', (_req, res) => {
+    res.json({
+      supabaseUrl: PUBLIC_SUPABASE_URL,
+      supabasePublishableKey: PUBLIC_SUPABASE_KEY,
+      aiEnabled: String(process.env.VITE_AI_ENABLED || 'false') === 'true',
+      pushKey: (process.env.VITE_PUSH_KEY || '').trim(),
+      turnstileKey: (process.env.VITE_TURNSTILE_KEY || '').trim(),
     });
   });
 
