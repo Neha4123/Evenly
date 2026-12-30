@@ -16,7 +16,7 @@ AI-powered expense splitting and smarter group settlements.
   <img src="https://img.shields.io/badge/React-19.0.1-176B50?style=flat-square&logo=react&logoColor=white" alt="React" />
   <img src="https://img.shields.io/badge/Vite-8.3.0-1F8A66?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-176B50?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
-  <img src="https://img.shields.io/badge/Unit%20Tests-21%2F21%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
+  <img src="https://img.shields.io/badge/Unit%20Tests-26%2F26%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
   <img src="https://img.shields.io/badge/Evenly%20Plus-Prototype%20Demo-0F4A38?style=flat-square" alt="Evenly Plus" />
 </p>
 
@@ -231,7 +231,7 @@ The table below reflects only checks actually executed against the current codeb
 | --- | --- | :---: | --- |
 | **Production Build** | `npm run build` (`vite build`) | ✅ Passed | Compiled cleanly with `sourcemap: false` |
 | **TypeScript Check** | `npm run lint` (`tsc --noEmit`) | ✅ Passed | 0 errors (`supabase/functions` excluded for Deno runtime) |
-| **Unit Tests** | `npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts` | ✅ Passed | **21 / 21 passed** across 3 suites (`ledger.test.ts`: 10, `onboarding.test.ts`: 6, `plus.test.ts`: 5), 0 failed, 0 skipped |
+| **Unit Tests** | `npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts src/utils/adminAuth.test.ts` | ✅ Passed | **26 / 26 passed** across 4 suites (`adminAuth.test.ts`: 5, `ledger.test.ts`: 10, `onboarding.test.ts`: 6, `plus.test.ts`: 5), 0 failed, 0 skipped |
 | **Dependency Audit** | `bun audit` | ✅ Passed | 0 vulnerabilities (269 packages checked) |
 | **API Health Probe** | `GET /api/health` | ✅ Passed | `HTTP 200` (`aiConfigured: true`, `supabaseAuthRequired: true`) |
 | **API Auth Guard** | `POST /api/ai/ask` (no JWT) | ✅ Passed | `HTTP 401` (`not_signed_in`) |
@@ -296,6 +296,8 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   │   ├── plus.test.ts               # Unit tests for Evenly Plus logic (5 tests)
 │   │   ├── onboarding.ts              # Phone E.164, 6-digit OTP, welcome email & WhatsApp helpers
 │   │   ├── onboarding.test.ts         # Unit tests for onboarding & notification logic (6 tests)
+│   │   ├── adminAuth.ts               # Single-admin authorization & sample-preview guards
+│   │   ├── adminAuth.test.ts          # Unit tests for single-admin authorization (5 tests)
 │   │   ├── avatarsData.ts             # Inline SVG avatar definitions
 │   │   ├── constants.ts               # App constants & status metadata
 │   │   ├── format.ts                  # Currency, date, UPI & WhatsApp URL formatters
@@ -309,6 +311,7 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   ├── functions/
 │   │   └── send-welcome-notifications/
 │   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
+│   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
 │   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
 │   └── upgrade_existing.sql           # Non-destructive upgrade migration for existing DBs
@@ -363,8 +366,8 @@ VITE_TURNSTILE_KEY=""
 
 ### 3. Apply database schema (when using Supabase)
 
-- **New database:** Run `supabase/schema.sql`, then `supabase/onboarding_notifications.sql` in the Supabase SQL Editor.
-- **Existing database:** Run `supabase/upgrade_existing.sql`, then `supabase/onboarding_notifications.sql` in the Supabase SQL Editor to add notification preferences, immutable delivery tracking, WhatsApp consent timestamps, and `admin_notification_overview()`.
+- **New database:** Run `supabase/schema.sql`, then `supabase/onboarding_notifications.sql`, then `supabase/enforce_single_admin.sql` in the Supabase SQL Editor.
+- **Existing database:** Run `supabase/upgrade_existing.sql`, then `supabase/onboarding_notifications.sql`, then `supabase/enforce_single_admin.sql` in the Supabase SQL Editor to add notification preferences, delivery tracking, WhatsApp consent timestamps, `admin_notification_overview()`, and single-admin enforcement.
 
 ### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)
 
@@ -406,7 +409,7 @@ The app and API proxy start on `http://localhost:3000`.
 ```bash
 npm run lint
 npm run build
-npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts
+npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts src/utils/adminAuth.test.ts
 ```
 
 ---
@@ -416,8 +419,8 @@ npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/o
 - **Server-side API protection:** `/api/ai/*` endpoints enforce Supabase JWT verification (`401` when unauthenticated), same-origin / `APP_URL` CSRF checks (`403` on spoofed origins), recursive prototype-pollution key rejection (`400`), bounded rate limiting, and JPEG/PNG/WebP magic-byte image validation on receipt scans.
 - **Hardened HTTP headers:** Express applies Content-Security-Policy (iframe-compatible), production HSTS, `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: no-store` on API responses; Vite builds disable production sourcemaps.
 - **Privacy before AI prompts:** `redactPii()` strips email addresses, UPI IDs, and phone numbers before forwarding expense summaries to Gemini.
-- **Row-Level Security:** All 17 PostgreSQL tables in `supabase/schema.sql` enable RLS, and admin access is enforced server-side via `admin_allowlist` and `is_admin()`.
-- **Known pending items:** Live authenticated multi-user RLS tests await running `supabase/upgrade_existing.sql` in the Supabase SQL Editor. In-app `JoinRequestsBanner` accept/decline controls in `src/components/screens/HomeScreen.tsx` currently show flash confirmations rather than invoking the backend `answer_request` / `block_request` RPCs. See `EVENLY_SECURITY_AUDIT.md` for full details.
+- **Row-Level Security:** All 17 PostgreSQL tables in `supabase/schema.sql` enable RLS, and admin access is restricted exclusively to Neha R (`neha.r.connect@gmail.com`) via `supabase/enforce_single_admin.sql`, `admin_allowlist`, `is_admin()`, and server-verified email confirmation.
+- **Known pending items:** Live authenticated multi-user RLS tests await running `supabase/upgrade_existing.sql`, `supabase/onboarding_notifications.sql`, and `supabase/enforce_single_admin.sql` in the Supabase SQL Editor. In-app `JoinRequestsBanner` accept/decline controls in `src/components/screens/HomeScreen.tsx` currently show flash confirmations rather than invoking the backend `answer_request` / `block_request` RPCs. See `EVENLY_SECURITY_AUDIT.md` for full details.
 
 ---
 

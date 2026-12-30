@@ -3,6 +3,7 @@ import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   effectiveIsAdmin,
   eraseAllData,
+  isAuthorizedAdmin,
   navTo,
   openDoc,
   resetSampleData,
@@ -12,6 +13,8 @@ import {
   setTheme,
   signOutAccount,
   togglePref,
+  togglePreviewAdmin,
+  toggleSamplePreviewMode,
   updateProfile,
   useStore,
 } from '../../store/evenlyStore';
@@ -43,7 +46,16 @@ const PREF_ICON: Record<string, string> = {
 };
 
 export function SettingsScreen() {
-  const { data, theme, syncState, userEmail, userId, notificationPrefs } = useStore();
+  const {
+    data,
+    theme,
+    syncState,
+    userEmail,
+    userId,
+    notificationPrefs,
+    viewingAsRegularUser,
+    samplePreviewActive,
+  } = useStore();
   const [name, setName] = useState(data.profile.name);
   const [upi, setUpi] = useState(data.profile.upi);
   const [phone, setPhone] = useState(data.profile.phone);
@@ -56,6 +68,7 @@ export function SettingsScreen() {
   const [notifBusy, setNotifBusy] = useState(false);
 
   const isAdmin = effectiveIsAdmin();
+  const adminAuthorized = isAuthorizedAdmin();
 
   const saveNotif = async (patch: Partial<NotificationPreferences>) => {
     setNotifErr('');
@@ -328,14 +341,35 @@ export function SettingsScreen() {
         </div>
       </Card>
 
-      {isAdmin ? (
+      {adminAuthorized ? (
         <Card className="stack">
           <SectionTitle>Admin controls</SectionTitle>
-          <SpringCheck
-            checked={Boolean(data.profile.demo)}
-            label="Demo mode (preview as any person in unshared groups)"
-            onChange={(next) => setDemoMode(next)}
-          />
+          <p className="small muted">
+            Exclusive to Neha R (<code>neha.r.connect@gmail.com</code>).
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={toggleSamplePreviewMode}
+            >
+              {samplePreviewActive ? 'Exit sample preview' : 'Preview with sample data'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={togglePreviewAdmin}
+            >
+              {viewingAsRegularUser ? 'See it as an admin' : 'See it as a regular user'}
+            </button>
+          </div>
+          {isAdmin && samplePreviewActive ? (
+            <SpringCheck
+              checked={Boolean(data.profile.demo)}
+              label="Demo mode (preview as any person in unshared groups)"
+              onChange={(next) => setDemoMode(next)}
+            />
+          ) : null}
         </Card>
       ) : null}
 
@@ -393,7 +427,7 @@ export function SettingsScreen() {
               Sign out
             </button>
           ) : null}
-          {!isSupabaseConfigured ? (
+          {adminAuthorized ? (
             <button type="button" className="btn ghost sm" onClick={resetSampleData}>
               Reset sample data
             </button>

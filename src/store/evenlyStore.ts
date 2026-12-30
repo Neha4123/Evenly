@@ -42,6 +42,12 @@ import {
   todayIso,
   uid,
 } from '../utils/format';
+import {
+  canUseSamplePreview,
+  canViewAdminFeatures,
+  isAuthorizedAdminIdentity,
+  sanitizeAdminOnlyProfileFlags,
+} from '../utils/adminAuth';
 import { alerts, computeShares, DAY, fmt, itemShares, pairs, rupees, toPaise } from '../utils/ledger';
 import {
   canResendOtp,
@@ -145,8 +151,11 @@ export interface StoreSnapshot {
   aiAvailable: boolean;
   userId: string | null;
   userEmail: string | null;
+  emailConfirmed: boolean;
   isAnonymous: boolean;
   isAdmin: boolean;
+  viewingAsRegularUser: boolean;
+  samplePreviewActive: boolean;
   authChecked: boolean;
   pendingOtpEmail: string;
   otpSentAt: number | null;
@@ -186,12 +195,18 @@ function loadInitialData(): DataState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DataState;
-      if (parsed && parsed.profile && Array.isArray(parsed.groups)) return parsed;
+      if (parsed && parsed.profile && Array.isArray(parsed.groups)) {
+        // Never trust demo/admin flags stored in browser localStorage
+        return {
+          ...parsed,
+          profile: sanitizeAdminOnlyProfileFlags(parsed.profile, false),
+        };
+      }
     }
   } catch {
     // ignore corrupted storage
   }
-  return createSampleData();
+  return createEmptyData();
 }
 
 function loadTheme(): 'system' | 'light' | 'dark' {
@@ -252,8 +267,11 @@ let state: StoreSnapshot = {
   aiAvailable: false,
   userId: null,
   userEmail: null,
+  emailConfirmed: false,
   isAnonymous: false,
   isAdmin: false,
+  viewingAsRegularUser: false,
+  samplePreviewActive: false,
   authChecked: !isSupabaseConfigured,
   pendingOtpEmail: '',
   otpSentAt: null,
@@ -269,6 +287,7 @@ let state: StoreSnapshot = {
 
 let undoSnapshot: DataState | null = null;
 let undoGroupId: string | null = null;
+let sampleBackupData: DataState | null = null;
 let flashTimer: ReturnType<typeof setTimeout> | null = null;
 let undoTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSyncedGroups: Record<string, Group> = {};
@@ -383,7 +402,7 @@ export function performUndo() {
 }
 
 function enqueueGroupSync(next: Group) {
-  if (!supabase || !state.userId) return;
+  if (!supabase || !state.userId || state.samplePreviewActive) return;
   const snapshot = clone(next);
   const prevQueue = groupSyncQueues[snapshot.id] || Promise.resolve();
   groupSyncQueues[snapshot.id] = prevQueue
@@ -392,7 +411,7 @@ function enqueueGroupSync(next: Group) {
 }
 
 async function syncGroupToSupabase(next: Group) {
-  if (!supabase || !state.userId) return;
+  if (!supabase || !state.userId || state.samplePreviewActive) return;
   const prev = lastSyncedGroups[next.id];
   if (!prev) return;
   const ops = diffGroup(prev, next);
@@ -442,7 +461,7 @@ async function syncGroupToSupabase(next: Group) {
 }
 
 async function syncProfileToSupabase() {
-  if (!supabase || !state.userId) return;
+  if (!supabase || !state.userId || state.samplePreviewActive) return;
   try {
     const { error } = await supabase.from('private_docs').upsert({
       user_id: state.userId,
@@ -491,8 +510,29 @@ export function memberOf(g: Group, id: string): Member {
   return g.members.find((m) => m.id === id) || { id, name: 'Someone', upi: '', phone: '' };
 }
 
+export function isAuthorizedAdmin(): boolean {
+  return isAuthorizedAdminIdentity({
+    serverVerifiedAdmin: state.isAdmin,
+    email: state.userEmail,
+    emailConfirmed: state.emailConfirmed,
+  });
+}
+
+export function canUseSampleDataPreview(): boolean {
+  return canUseSamplePreview({
+    serverVerifiedAdmin: state.isAdmin,
+    email: state.userEmail,
+    emailConfirmed: state.emailConfirmed,
+  });
+}
+
 export function effectiveIsAdmin(): boolean {
-  return isSupabaseConfigured ? state.isAdmin : state.route.previewAdmin;
+  return canViewAdminFeatures({
+    serverVerifiedAdmin: state.isAdmin,
+    email: state.userEmail,
+    emailConfirmed: state.emailConfirmed,
+    viewingAsRegularUser: state.viewingAsRegularUser,
+  });
 }
 
 export function getAlerts(now = Date.now()) {
@@ -528,12 +568,19 @@ function readJoinHash() {
   }
 }
 
-async function hydrateSupabaseUser(user: { id: string; email?: string | null; is_anonymous?: boolean }) {
+async function hydrateSupabaseUser(user: {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  is_anonymous?: boolean;
+}) {
   if (!supabase) return;
+  const emailConfirmed = Boolean(user.email_confirmed_at);
   state = {
     ...state,
     userId: user.id,
     userEmail: user.email || null,
+    emailConfirmed,
     isAnonymous: Boolean(user.is_anonymous),
     authChecked: true,
     syncState: 'saving',
@@ -569,7 +616,14 @@ async function hydrateSupabaseUser(user: { id: string; email?: string | null; is
       nextData.groups = parsed;
     }
 
-    const verifiedAdmin = adminRes.error ? false : Boolean(adminRes.data);
+    const serverVerifiedAdmin = adminRes.error ? false : Boolean(adminRes.data);
+    const verifiedAdmin = isAuthorizedAdminIdentity({
+      serverVerifiedAdmin,
+      email: user.email,
+      emailConfirmed,
+    });
+    nextData.profile = sanitizeAdminOnlyProfileFlags(nextData.profile, verifiedAdmin);
+
     const joinRequests: JoinRequest[] = Array.isArray(reqRes.data)
       ? reqRes.data.map((r) => ({
           id: r.id,
@@ -584,12 +638,17 @@ async function hydrateSupabaseUser(user: { id: string; email?: string | null; is
 
     state = {
       ...state,
-      data: nextData,
+      data: state.samplePreviewActive ? state.data : nextData,
       isAdmin: verifiedAdmin,
+      viewingAsRegularUser: verifiedAdmin ? state.viewingAsRegularUser : false,
+      samplePreviewActive: verifiedAdmin ? state.samplePreviewActive : false,
       requests: joinRequests,
-      syncState: 'saved',
+      syncState: state.samplePreviewActive ? 'preview' : 'saved',
       syncError: '',
     };
+    if (!verifiedAdmin) {
+      sampleBackupData = null;
+    }
     if (verifiedAdmin) {
       void fetchScoreboardTotals();
       void fetchAdminNotificationOverview();
@@ -606,7 +665,7 @@ async function hydrateSupabaseUser(user: { id: string; email?: string | null; is
 }
 
 export async function fetchScoreboardTotals() {
-  if (!supabase || !state.isAdmin) return;
+  if (!supabase || !isAuthorizedAdmin()) return;
   try {
     const { data, error } = await supabase.rpc('scoreboard_totals');
     if (!error && data) {
@@ -737,7 +796,7 @@ export async function triggerWelcomeNotifications(): Promise<void> {
 }
 
 export async function fetchAdminNotificationOverview() {
-  if (!supabase || !state.isAdmin) return;
+  if (!supabase || !isAuthorizedAdmin()) return;
   try {
     const { data, error } = await supabase.rpc('admin_notification_overview');
     if (!error && data && typeof data === 'object') {
@@ -755,7 +814,7 @@ export async function fetchAdminNotificationOverview() {
 export async function retryNotificationEvent(
   eventId: string
 ): Promise<{ ok: boolean; error: string; status?: string }> {
-  if (!supabase || !state.isAdmin) {
+  if (!supabase || !isAuthorizedAdmin()) {
     return { ok: false, error: 'Administrator access required.' };
   }
   try {
@@ -887,6 +946,7 @@ export async function bootStore() {
       if (event === 'SIGNED_OUT' || !session?.user) {
         lastSyncedGroups = {};
         undoSnapshot = null;
+        sampleBackupData = null;
         state = {
           ...state,
           data: createEmptyData(),
@@ -894,8 +954,11 @@ export async function bootStore() {
           draft: null,
           userId: null,
           userEmail: null,
+          emailConfirmed: false,
           isAnonymous: false,
           isAdmin: false,
+          viewingAsRegularUser: false,
+          samplePreviewActive: false,
           pendingOtpEmail: '',
           otpSentAt: null,
           notificationOverview: null,
@@ -1124,15 +1187,19 @@ export async function signOutAccount() {
   }
   lastSyncedGroups = {};
   undoSnapshot = null;
+  sampleBackupData = null;
   state = {
     ...state,
-    data: isSupabaseConfigured ? createEmptyData() : createSampleData(),
+    data: createEmptyData(),
     requests: [],
     draft: null,
     userId: null,
     userEmail: null,
+    emailConfirmed: false,
     isAnonymous: false,
     isAdmin: false,
+    viewingAsRegularUser: false,
+    samplePreviewActive: false,
     pendingOtpEmail: '',
     otpSentAt: null,
     notificationOverview: null,
@@ -1398,10 +1465,57 @@ export function setRoute(patch: Partial<RouteState>) {
 }
 
 export function togglePreviewAdmin() {
-  // Strictly disabled in live Supabase mode
-  if (isSupabaseConfigured) return;
-  state = { ...state, route: { ...state.route, previewAdmin: !state.route.previewAdmin } };
-  emit();
+  if (!isAuthorizedAdmin()) return;
+  const nextViewingRegular = !state.viewingAsRegularUser;
+  state = {
+    ...state,
+    viewingAsRegularUser: nextViewingRegular,
+    route: {
+      ...state.route,
+      previewAdmin: !nextViewingRegular,
+      more: nextViewingRegular && state.route.more === 'analytics' ? null : state.route.more,
+    },
+  };
+  emit(true);
+}
+
+export function toggleSamplePreviewMode() {
+  if (!canUseSampleDataPreview()) {
+    setFlash('Sample preview is available exclusively to the authorized administrator.');
+    return;
+  }
+  if (state.samplePreviewActive) {
+    exitSamplePreviewMode();
+    return;
+  }
+  sampleBackupData = clone(state.data);
+  const sample = createSampleData();
+  undoSnapshot = null;
+  state = {
+    ...state,
+    data: sample,
+    draft: null,
+    samplePreviewActive: true,
+    syncState: 'preview',
+    route: { ...initialRoute, flash: 'Previewing with sample data (live data paused).' },
+  };
+  emit(true);
+}
+
+export function exitSamplePreviewMode() {
+  if (!state.samplePreviewActive) return;
+  const restored = sampleBackupData ? clone(sampleBackupData) : createEmptyData();
+  sampleBackupData = null;
+  undoSnapshot = null;
+  state = {
+    ...state,
+    data: restored,
+    draft: null,
+    samplePreviewActive: false,
+    syncState: isSupabaseConfigured ? 'saved' : 'preview',
+    route: { ...initialRoute, flash: 'Exited sample preview. Back to your live data.' },
+  };
+  emit(true);
 }
 
 export function setTheme(theme: 'system' | 'light' | 'dark') {
@@ -2427,14 +2541,14 @@ export function answerPlus(plan: string) {
 }
 
 export function setDemoMode(on: boolean) {
-  if (!effectiveIsAdmin()) return;
+  if (!isAuthorizedAdmin() || !effectiveIsAdmin()) return;
   updateData((d) => {
     d.profile.demo = on;
   });
 }
 
 export function setActingAs(groupId: string, memberId: string) {
-  if (!state.data.profile.demo || isSupabaseConfigured) return;
+  if (!isAuthorizedAdmin() || !state.samplePreviewActive || !state.data.profile.demo) return;
   updateData((d) => {
     const g = d.groups.find((x) => x.id === groupId);
     if (g && g.members.some((m) => m.id === memberId)) g.me = memberId;
@@ -2449,9 +2563,12 @@ export function agreeToTerms() {
 }
 
 export function resetSampleData() {
-  if (isSupabaseConfigured) {
-    setFlash('Sample data is only available in preview mode.');
+  if (!canUseSampleDataPreview()) {
+    setFlash('Sample preview is available exclusively to the authorized administrator.');
     return;
+  }
+  if (!sampleBackupData) {
+    sampleBackupData = clone(state.data);
   }
   const sample = createSampleData();
   undoSnapshot = null;
@@ -2459,7 +2576,9 @@ export function resetSampleData() {
     ...state,
     data: sample,
     draft: null,
-    route: { ...initialRoute, flash: 'Sample data restored.' },
+    samplePreviewActive: true,
+    syncState: 'preview',
+    route: { ...initialRoute, flash: 'Sample data loaded for preview (live data paused).' },
   };
   emit(true);
 }
@@ -2477,6 +2596,7 @@ export async function eraseAllData() {
   }
   lastSyncedGroups = {};
   undoSnapshot = null;
+  sampleBackupData = null;
   const fresh = createEmptyData();
   if (!isSupabaseConfigured) {
     try {
@@ -2492,7 +2612,10 @@ export async function eraseAllData() {
     requests: [],
     userId: null,
     userEmail: null,
+    emailConfirmed: false,
     isAdmin: false,
+    viewingAsRegularUser: false,
+    samplePreviewActive: false,
     pendingOtpEmail: '',
     otpSentAt: null,
     notificationOverview: null,

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import {
+  effectiveIsAdmin,
   meOf,
   memberOf,
   navTo,
@@ -22,7 +23,7 @@ import {
 } from '../ui/Shared';
 
 export function GroupDetailScreen({ groupId }: { groupId: string }) {
-  const { data, route } = useStore();
+  const { data, route, samplePreviewActive } = useStore();
   const group = data.groups.find((g) => g.id === groupId);
 
   const stats = useMemo(() => {
@@ -88,7 +89,7 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
 
       <Title text={group.name} />
 
-      {data.profile.demo && sharedCount <= 1 ? (
+      {effectiveIsAdmin() && samplePreviewActive && data.profile.demo && sharedCount <= 1 ? (
         <div className="card sage as">
           <label htmlFor="acting-as" className="small" style={{ fontWeight: 600 }}>
             Previewing as

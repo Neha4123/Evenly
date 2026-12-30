@@ -5,7 +5,6 @@ import {
   openAuthMode,
   openDoc,
   resendEmailOtp,
-  resetSampleData,
   sendPasswordReset,
   setRoute,
   signInWithEmail,
@@ -345,11 +344,8 @@ export function OnboardingScreen() {
           {!isSupabaseConfigured ? (
             <>
               <p className="small muted">
-                Live email accounts require Supabase environment variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`). You can explore the interactive preview with sample data right now.
+                Live email accounts require Supabase environment variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`).
               </p>
-              <button type="button" className="btn wide" onClick={resetSampleData}>
-                Continue with sample data
-              </button>
             </>
           ) : (
             <form className="stack" onSubmit={(e) => void handleAuthSubmit(e)}>
@@ -570,11 +566,6 @@ export function OnboardingScreen() {
           >
             I already have an account
           </button>
-          {!isSupabaseConfigured ? (
-            <button type="button" className="link small" onClick={resetSampleData}>
-              Explore sample preview instead
-            </button>
-          ) : null}
           <DocLinks onOpen={(d) => openDoc(d)} />
         </div>
       ) : route.step === 1 ? (

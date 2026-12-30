@@ -23,11 +23,13 @@ import {
   clearFlash,
   effectiveIsAdmin,
   getUnreadCount,
+  isAuthorizedAdmin,
   navTo,
   openAlerts,
   openAssistant,
   performUndo,
   togglePreviewAdmin,
+  toggleSamplePreviewMode,
   useStore,
 } from './store/evenlyStore';
 import { BELL_PATH, NAV_ITEMS, SPARK_PATH } from './utils/constants';
@@ -62,7 +64,17 @@ class ErrorBoundary extends React.Component<
 }
 
 function EvenlyShell() {
-  const { data, route, syncState, undoAvailable, enterTick, authChecked, userId } = useStore();
+  const {
+    data,
+    route,
+    syncState,
+    undoAvailable,
+    enterTick,
+    authChecked,
+    userId,
+    viewingAsRegularUser,
+    samplePreviewActive,
+  } = useStore();
 
   useEffect(() => {
     void bootStore();
@@ -115,15 +127,22 @@ function EvenlyShell() {
 
   const showChrome =
     !route.doc && (!isSupabaseConfigured || authChecked) && !needsSignIn && data.profile.onboarded && !route.authMode && !inSheet;
+  const adminAuthorized = isAuthorizedAdmin();
 
   return (
     <ClickSpark>
       <div className="wrap">
-        {!isSupabaseConfigured && showChrome ? (
+        {adminAuthorized && showChrome ? (
           <div className="previewbar">
-            Preview with sample data — changes stay in this browser.{' '}
+            {samplePreviewActive
+              ? 'Previewing with sample data — live data is paused. '
+              : 'Admin controls — '}
+            <button type="button" className="link" onClick={toggleSamplePreviewMode}>
+              {samplePreviewActive ? 'Exit sample preview' : 'Preview with sample data'}
+            </button>
+            {' · '}
             <button type="button" className="link" onClick={togglePreviewAdmin}>
-              {route.previewAdmin ? 'See it as a regular user' : 'See it as an admin'}
+              {viewingAsRegularUser ? 'See it as an admin' : 'See it as a regular user'}
             </button>
           </div>
         ) : null}
