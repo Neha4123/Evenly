@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { AI_ENABLED } from '../../lib/supabase';
 import {
   generateReminder,
   logReminder,
@@ -16,7 +15,7 @@ import type { ToneKey } from '../../types/evenly';
 import { SPARK_PATH, TONES } from '../../utils/constants';
 import { waPhone, waUrl } from '../../utils/format';
 import { fmt, pairs } from '../../utils/ledger';
-import { RubberSegment } from '../ui/MotionBits';
+import { RubberSegment, ShimmerBlock, TextType } from '../ui/MotionBits';
 import {
   Card,
   CopyButton,
@@ -37,7 +36,7 @@ const QUICK_PROMPTS = [
 ];
 
 export function AssistantScreen() {
-  const { data, route } = useStore();
+  const { data, route, aiAvailable } = useStore();
   const [phoneInput, setPhoneInput] = useState('');
 
   const targets = useMemo(() => {
@@ -58,6 +57,10 @@ export function AssistantScreen() {
   const targetMember = activeTarget ? memberOf(activeTarget.g, activeTarget.p.other) : null;
   const limitErr = activeTarget ? remindLimitMessage(activeTarget.g, activeTarget.p.other) : '';
   const hasPhone = Boolean(targetMember?.phone && waPhone(targetMember.phone));
+  const waHref =
+    hasPhone && targetMember && route.remindDraft
+      ? waUrl(targetMember.phone, route.remindDraft)
+      : '';
 
   return (
     <div className="stack">
@@ -81,9 +84,9 @@ export function AssistantScreen() {
         ]}
       />
 
-      {!AI_ENABLED ? (
+      {!aiAvailable ? (
         <div className="banner small">
-          Smart cloud AI is not switched on in this preview, so answers and reminders use fast built-in summaries and templates.
+          Smart cloud AI is not configured on the server right now, so answers and reminders use fast built-in summaries and templates.
         </div>
       ) : null}
 
@@ -95,19 +98,19 @@ export function AssistantScreen() {
                 Ask about your open balances, overdue items, or payments waiting for confirmation.
               </div>
             ) : (
-              route.chat.map((msg, i) => (
-                <div key={i} className={`bub ${msg.role}`}>
-                  {msg.text}
-                </div>
-              ))
+              route.chat.map((msg, i) => {
+                const isLatestBot = msg.role === 'bot' && i === route.chat.length - 1;
+                return (
+                  <div key={i} className={`bub ${msg.role}`}>
+                    {isLatestBot ? <TextType text={msg.text} /> : msg.text}
+                  </div>
+                );
+              })
             )}
             {route.chatBusy ? (
-              <div className="bub bot">
-                <span className="dots" aria-label="Thinking">
-                  <i />
-                  <i />
-                  <i />
-                </span>
+              <div className="bub bot" style={{ width: '72%', display: 'grid', gap: 6 }} role="status" aria-label="Thinking">
+                <ShimmerBlock height={12} width="88%" radius={6} />
+                <ShimmerBlock height={12} width="64%" radius={6} />
               </div>
             ) : null}
           </div>
@@ -236,12 +239,12 @@ export function AssistantScreen() {
                         logReminder(activeTarget.g.id, activeTarget.p.other, route.remindTone, 'copy')
                       }
                     />
-                    {hasPhone ? (
+                    {waHref ? (
                       <a
                         className="btn sm"
-                        href={waUrl(targetMember.phone, route.remindDraft)}
+                        href={waHref}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         onClick={() =>
                           logReminder(activeTarget.g.id, activeTarget.p.other, route.remindTone, 'wa')
                         }

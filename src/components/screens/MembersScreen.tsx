@@ -161,8 +161,9 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                         type="button"
                         className="link small owe"
                         onClick={() => {
-                          removeMember(group.id, m.id);
-                          setEditingId(null);
+                          const err = removeMember(group.id, m.id);
+                          if (err) setEditErr(err);
+                          else setEditingId(null);
                         }}
                       >
                         Remove

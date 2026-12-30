@@ -1,5 +1,14 @@
 @import "tailwindcss";
 @keyframes starborder-spin { to { transform: rotate(360deg); } }
+@keyframes aurora-drift{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(18px,-14px,0) scale(1.06)}}
+@keyframes shimmer-sweep{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.aurora-bg{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
+.aurora-orb{position:absolute;border-radius:50%;filter:blur(90px);opacity:.26;animation:aurora-drift 16s ease-in-out infinite}
+.aurora-orb--sage{width:460px;height:460px;top:-160px;left:-120px;background:radial-gradient(circle,var(--accent),transparent 70%)}
+.aurora-orb--lavender{width:420px;height:420px;bottom:-150px;right:-100px;background:radial-gradient(circle,#7c63d6,transparent 70%);opacity:.18;animation-delay:-7s}
+.shimmer-block{background:linear-gradient(90deg,var(--bg) 25%,var(--line) 50%,var(--bg) 75%);background-size:200% 100%;animation:shimmer-sweep 1.4s ease-in-out infinite}
+.spotlight-card.tile{padding:16px;border-radius:var(--r)}
+@media (prefers-reduced-motion:reduce){.aurora-orb,.shimmer-block{animation:none!important}}
 
 @font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url("/fonts/inter-latin.woff2") format("woff2");unicode-range:U+??,U+131,U+152-153,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
 @font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url("/fonts/inter-ext.woff2") format("woff2");unicode-range:U+100-130,U+132-151,U+154-17F,U+20B9;}

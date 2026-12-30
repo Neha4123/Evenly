@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createSampleData } from '../data/sampleData.ts';
-import { checkUpi, waPhone } from './format.ts';
+import {
+  checkUpi,
+  genCode,
+  isValidEmail,
+  isValidIsoDate,
+  sanitizeText,
+  uid,
+  upiUrl,
+  waPhone,
+  waUrl,
+} from './format.ts';
 import {
   alerts,
   calc,
@@ -22,6 +32,9 @@ describe('Evenly ledger & math', () => {
   it('parses and formats paise accurately', () => {
     assert.equal(toPaise('₹1,234.50'), 123450);
     assert.equal(toPaise(''), 0);
+    assert.equal(toPaise('-500'), 0);
+    assert.equal(toPaise('NaN'), 0);
+    assert.equal(toPaise('99999999'), 0);
     assert.equal(fmt(960000), '₹9,600');
     assert.equal(fmt(-12550), '−₹125.50');
   });
@@ -35,12 +48,24 @@ describe('Evenly ledger & math', () => {
     assert.deepEqual(res.shares, { a: 34, b: 33, c: 33 });
   });
 
-  it('validates exact, percent, and weighted share modes', () => {
+  it('validates exact, percent, and weighted share modes and rejects negatives', () => {
     const exactBad = computeShares(1000, 'exact', [
       { id: 'a', on: true, val: '4' },
       { id: 'b', on: true, val: '4' },
     ]);
     assert.equal(exactBad.left, 200);
+
+    const exactNeg = computeShares(1000, 'exact', [
+      { id: 'a', on: true, val: '-1' },
+      { id: 'b', on: true, val: '11' },
+    ]);
+    assert.ok(exactNeg.error);
+
+    const pctNeg = computeShares(1000, 'percent', [
+      { id: 'a', on: true, val: '-10' },
+      { id: 'b', on: true, val: '110' },
+    ]);
+    assert.ok(pctNeg.error);
 
     const pctOk = computeShares(1000, 'percent', [
       { id: 'a', on: true, val: '70' },
@@ -53,11 +78,14 @@ describe('Evenly ledger & math', () => {
       { id: 'b', on: true, val: '1' },
     ]);
     assert.deepEqual(wtOk.shares, { a: 800, b: 400 });
+
+    const nonIntTotal = computeShares(100.5, 'equal', [{ id: 'a', on: true, val: '' }]);
+    assert.ok(nonIntTotal.error);
   });
 
-  it('splits itemised bills proportionally with tax/tip', () => {
+  it('splits itemised bills proportionally with tax/tip and deduplicates participants', () => {
     const res = itemShares(1100, [
-      { name: 'Curry', price: '6', who: ['a', 'b'] },
+      { name: 'Curry', price: '6', who: ['a', 'b', 'a'] },
       { name: 'Bread', price: '4', who: ['a'] },
     ]);
     assert.equal(res.items, 1000);
@@ -107,11 +135,38 @@ describe('Evenly ledger & math', () => {
     assert.equal(calc('5 / 0').error, 'Cannot divide by zero.');
   });
 
-  it('validates UPI IDs and normalises WhatsApp phone numbers', () => {
+  it('validates UPI IDs, WhatsApp URLs, emails, ISO dates, and text sanitization', () => {
     assert.equal(checkUpi('asha@bank'), '');
     assert.ok(checkUpi('not-a-upi'));
     assert.equal(waPhone('9876543210'), '919876543210');
     assert.equal(waPhone('098765 43210'), '919876543210');
+    assert.equal(waUrl('invalid', 'Hi'), '');
+    assert.ok(waUrl('9876543210', 'Hi').startsWith('https://wa.me/919876543210?text='));
+
+    assert.equal(upiUrl('bad-upi', 'Asha', 1000, 'Goa'), '');
+    assert.equal(upiUrl('asha@bank', 'Asha', -100, 'Goa'), '');
+    assert.equal(upiUrl('asha@bank', 'Asha', 0, 'Goa'), '');
+    const safeUpi = upiUrl('asha@bank', 'Asha\nTest', 12550, 'Evenly\x00Trip');
+    assert.ok(safeUpi.startsWith('upi://pay?pa=asha%40bank&pn=Asha%20Test&am=125.50&cu=INR'));
+
+    assert.equal(isValidEmail('neha.r.connect@gmail.com'), true);
+    assert.equal(isValidEmail('not-an-email'), false);
+    assert.equal(isValidIsoDate('2026-12-24'), true);
+    assert.equal(isValidIsoDate('2026-02-31'), false);
+    assert.equal(sanitizeText('  Hello\x00\nWorld  ', 20), 'Hello World');
+  });
+
+  it('generates unique CSPRNG IDs and valid 8-char invite codes', () => {
+    const codes = new Set<string>();
+    const ids = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const c = genCode();
+      assert.match(c, /^[A-HJ-NP-Z2-9]{8}$/);
+      codes.add(c);
+      ids.add(uid());
+    }
+    assert.equal(codes.size, 40);
+    assert.equal(ids.size, 40);
   });
 
   it('diffs and rebases group changes cleanly', () => {

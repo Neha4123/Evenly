@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   createGroup,
   openAuthMode,
   openDoc,
   resetSampleData,
+  sendPasswordReset,
   setRoute,
+  signInWithEmail,
+  signUpWithEmail,
+  updateAccountPassword,
   updateProfile,
   useStore,
 } from '../../store/evenlyStore';
 import { AVATARS } from '../../utils/avatarsData';
 import { TERMS_DATE } from '../../utils/constants';
 import { Avatar } from '../ui/Avatar';
+import { AuroraBg, Magnet } from '../ui/MotionBits';
 import { AgreeBoxes, Card, DocLinks, FieldError, FriendsInput, LogoMark, Title } from '../ui/Shared';
 
 export function OnboardingScreen() {
@@ -22,38 +28,193 @@ export function OnboardingScreen() {
   const [privacy, setPrivacy] = useState(false);
   const [terms, setTerms] = useState(false);
   const [err, setErr] = useState('');
+  const [info, setInfo] = useState('');
+  const [busy, setBusy] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
 
+  // Auth form fields
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [isSignUp, setIsSignUp] = useState(false);
+
   if (route.authMode) {
+    const heading =
+      route.authMode === 'in'
+        ? isSignUp
+          ? 'Create your account'
+          : 'Sign in'
+        : route.authMode === 'forgot'
+          ? 'Reset password'
+          : 'Choose a new password';
+
+    const handleAuthSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErr('');
+      setInfo('');
+      setBusy(true);
+      try {
+        if (route.authMode === 'in' && isSignUp) {
+          const res = await signUpWithEmail(email, password, name);
+          if (res.error) setErr(res.error);
+          else if (res.message) setInfo(res.message);
+        } else if (route.authMode === 'in') {
+          const resErr = await signInWithEmail(email, password);
+          if (resErr) setErr(resErr);
+        } else if (route.authMode === 'forgot') {
+          const res = await sendPasswordReset(email);
+          if (res.error) setErr(res.error);
+          else if (res.message) setInfo(res.message);
+        } else if (route.authMode === 'new') {
+          const resErr = await updateAccountPassword(password);
+          if (resErr) setErr(resErr);
+        }
+      } finally {
+        setBusy(false);
+      }
+    };
+
     return (
       <div className="stack">
+        <AuroraBg />
         <div className="top">
           <div className="mark">
             <LogoMark />
             <span>evenly</span>
           </div>
-          <button type="button" className="link small" onClick={() => openAuthMode(null)}>
+          <button
+            type="button"
+            className="link small"
+            onClick={() => {
+              setErr('');
+              setInfo('');
+              openAuthMode(null);
+            }}
+          >
             Back
           </button>
         </div>
         <Card className="stack">
-          <Title
-            text={
-              route.authMode === 'in'
-                ? 'Sign in'
-                : route.authMode === 'forgot'
-                  ? 'Reset password'
-                  : 'Choose a new password'
-            }
-            focus={false}
-          />
-          <p className="small muted">
-            Connect Supabase via environment variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`) for live accounts, or explore the preview right now.
-          </p>
-          <button type="button" className="btn wide" onClick={resetSampleData}>
-            Continue with sample data
-          </button>
+          <Title text={heading} focus={false} />
+          {!isSupabaseConfigured ? (
+            <>
+              <p className="small muted">
+                Live email accounts require Supabase environment variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`). You can explore the interactive preview with sample data right now.
+              </p>
+              <button type="button" className="btn wide" onClick={resetSampleData}>
+                Continue with sample data
+              </button>
+            </>
+          ) : (
+            <form className="stack" onSubmit={(e) => void handleAuthSubmit(e)}>
+              {route.authMode === 'in' && isSignUp ? (
+                <div className="field">
+                  <label htmlFor="auth-name">Your name</label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Asha"
+                    required
+                  />
+                </div>
+              ) : null}
+
+              {route.authMode !== 'new' ? (
+                <div className="field">
+                  <label htmlFor="auth-email">Email address</label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </div>
+              ) : null}
+
+              {route.authMode !== 'forgot' ? (
+                <div className="field">
+                  <label htmlFor="auth-pw">
+                    {route.authMode === 'new' ? 'New password' : 'Password'}
+                  </label>
+                  <input
+                    id="auth-pw"
+                    type="password"
+                    autoComplete={isSignUp || route.authMode === 'new' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={isSignUp || route.authMode === 'new' ? 'At least 8 characters' : 'Your password'}
+                    minLength={isSignUp || route.authMode === 'new' ? 8 : 6}
+                    required
+                  />
+                </div>
+              ) : null}
+
+              <FieldError message={err} />
+              {info ? <p className="small pos" role="status">{info}</p> : null}
+
+              <Magnet>
+                <button type="submit" className="btn wide" disabled={busy}>
+                  {busy
+                    ? 'Working…'
+                    : route.authMode === 'forgot'
+                      ? 'Send reset link'
+                      : route.authMode === 'new'
+                        ? 'Save new password'
+                        : isSignUp
+                          ? 'Create account'
+                          : 'Sign in'}
+                </button>
+              </Magnet>
+
+              {route.authMode === 'in' ? (
+                <div className="line small">
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      setIsSignUp((v) => !v);
+                      setErr('');
+                      setInfo('');
+                    }}
+                  >
+                    {isSignUp ? 'Already have an account?' : 'Create an account'}
+                  </button>
+                  {!isSignUp ? (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => {
+                        setErr('');
+                        setInfo('');
+                        openAuthMode('forgot');
+                      }}
+                    >
+                      Forgot password?
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="link small"
+                  style={{ justifySelf: 'start' }}
+                  onClick={() => {
+                    setErr('');
+                    setInfo('');
+                    openAuthMode('in');
+                  }}
+                >
+                  ← Back to sign in
+                </button>
+              )}
+            </form>
+          )}
         </Card>
       </div>
     );
@@ -61,6 +222,7 @@ export function OnboardingScreen() {
 
   return (
     <div className="stack">
+      <AuroraBg />
       <div className="top">
         <div className="mark">
           <LogoMark />
@@ -102,15 +264,37 @@ export function OnboardingScreen() {
               </span>
             </div>
           </Card>
-          <button type="button" className="btn wide" onClick={() => setRoute({ step: 1 })}>
-            Get started
-          </button>
-          <button type="button" className="btn ghost wide" onClick={() => openAuthMode('in')}>
+          <Magnet>
+            <button
+              type="button"
+              className="btn wide"
+              onClick={() => {
+                if (isSupabaseConfigured) {
+                  setIsSignUp(true);
+                  openAuthMode('in');
+                } else {
+                  setRoute({ step: 1 });
+                }
+              }}
+            >
+              Get started
+            </button>
+          </Magnet>
+          <button
+            type="button"
+            className="btn ghost wide"
+            onClick={() => {
+              setIsSignUp(false);
+              openAuthMode('in');
+            }}
+          >
             I already have an account
           </button>
-          <button type="button" className="link small" onClick={resetSampleData}>
-            Explore sample preview instead
-          </button>
+          {!isSupabaseConfigured ? (
+            <button type="button" className="link small" onClick={resetSampleData}>
+              Explore sample preview instead
+            </button>
+          ) : null}
           <DocLinks onOpen={(d) => openDoc(d)} />
         </div>
       ) : route.step === 1 ? (

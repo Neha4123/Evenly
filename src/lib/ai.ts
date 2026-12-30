@@ -1,30 +1,97 @@
 import type { Group, PairSummary, ToneKey } from '../types/evenly';
 import { fmt, pairs } from '../utils/ledger';
-import { AI_ENABLED, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, supabase } from './supabase';
+import { supabase } from './supabase';
 
-export async function callEdgeAi(payload: Record<string, any>): Promise<any> {
-  if (!supabase || !AI_ENABLED) {
-    throw { code: 'not_on' };
+export interface ParsedExpenseDraft {
+  desc: string;
+  amount: number | null;
+  paidBy: string | null;
+  participants: string[];
+  items: Array<{ name: string; price: number }>;
+  date: string | null;
+  notes: string;
+}
+
+export interface AiStatus {
+  available: boolean;
+  authRequired: boolean;
+}
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) headers.authorization = `Bearer ${token}`;
   }
-  const { data } = await supabase.auth.getSession();
-  const token = data?.session?.access_token;
-  if (!token) throw { code: 'not_signed_in' };
+  return headers;
+}
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/ai`, {
+export async function fetchAiStatus(): Promise<AiStatus> {
+  try {
+    const res = await fetch('/api/ai/status', { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return { available: false, authRequired: false };
+    const body = (await res.json()) as Partial<AiStatus>;
+    return {
+      available: Boolean(body.available),
+      authRequired: Boolean(body.authRequired),
+    };
+  } catch {
+    return { available: false, authRequired: false };
+  }
+}
+
+async function postAi<T>(endpoint: string, payload: Record<string, unknown>, timeoutMs = 65000): Promise<T> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      'content-type': 'application/json',
-    },
+    headers,
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(35000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const body = await res.json().catch(() => null);
   if (!res.ok || !body) {
-    throw { code: body?.code || 'down', message: body?.message };
+    const code = body?.code || (res.status === 429 ? 'rate_limited' : res.status === 401 ? 'not_signed_in' : 'down');
+    const message =
+      body?.message || 'Could not reach the assistant right now. Please try again.';
+    throw { code, message };
   }
-  return body;
+  return body as T;
+}
+
+export async function askAi(question: string, summary: string): Promise<{ text: string }> {
+  return postAi<{ text: string }>('/api/ai/ask', { question, summary });
+}
+
+export async function generateAiReminder(payload: {
+  group: string;
+  to: string;
+  from: string;
+  amount: string;
+  days: number;
+  state: PairSummary['state'];
+  tone: ToneKey;
+}): Promise<{ text: string }> {
+  return postAi<{ text: string }>('/api/ai/remind', payload);
+}
+
+export async function parseExpenseWithAi(
+  text: string,
+  members: string[]
+): Promise<{ draft: ParsedExpenseDraft }> {
+  return postAi<{ draft: ParsedExpenseDraft }>('/api/ai/parse-expense', { text, members });
+}
+
+export async function scanBillWithAi(
+  imageBase64: string,
+  mimeType: string,
+  members: string[]
+): Promise<{ draft: ParsedExpenseDraft }> {
+  return postAi<{ draft: ParsedExpenseDraft }>(
+    '/api/ai/scan-bill',
+    { imageBase64, mimeType, members },
+    65000
+  );
 }
 
 export function buildReminderFallback(

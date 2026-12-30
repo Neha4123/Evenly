@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ANIMATED_LIST_VARS } from '../../utils/constants';
 
 function prefersReducedMotion() {
@@ -112,6 +113,20 @@ export function SpotlightCard({
     ...style,
   } as React.CSSProperties;
 
+  const lightStyle: React.CSSProperties = {
+    background:
+      'radial-gradient(var(--spotlight-radius) circle at var(--spotlight-x) var(--spotlight-y), color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%)',
+    opacity: pos.o,
+    transition: 'opacity .22s ease',
+  };
+
+  const edgeStyle: React.CSSProperties = {
+    background:
+      'radial-gradient(160px circle at var(--spotlight-x) var(--spotlight-y), color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%)',
+    opacity: pos.o,
+    transition: 'opacity .22s ease',
+  };
+
   if (as === 'button') {
     return (
       <button
@@ -123,8 +138,8 @@ export function SpotlightCard({
         onMouseLeave={() => setPos((p) => ({ ...p, o: 0 }))}
         onClick={onClick}
       >
-        <span className="spotlight-card__light" aria-hidden="true" />
-        <span className="spotlight-card__edge" aria-hidden="true" />
+        <span className="spotlight-card__light" style={lightStyle} aria-hidden="true" />
+        <span className="spotlight-card__edge" style={edgeStyle} aria-hidden="true" />
         {children}
       </button>
     );
@@ -139,8 +154,8 @@ export function SpotlightCard({
       onMouseLeave={() => setPos((p) => ({ ...p, o: 0 }))}
       onClick={onClick}
     >
-      <span className="spotlight-card__light" aria-hidden="true" />
-      <span className="spotlight-card__edge" aria-hidden="true" />
+      <span className="spotlight-card__light" style={lightStyle} aria-hidden="true" />
+      <span className="spotlight-card__edge" style={edgeStyle} aria-hidden="true" />
       {children}
     </div>
   );
@@ -670,5 +685,120 @@ export function ClickSpark({ children }: { children: React.ReactNode }) {
         }}
       />
     </>
+  );
+}
+
+/* ---------------- AuroraBg ---------------- */
+export function AuroraBg() {
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="aurora-bg" aria-hidden="true">
+      <span className="aurora-orb aurora-orb--sage" />
+      <span className="aurora-orb aurora-orb--lavender" />
+    </div>,
+    document.body
+  );
+}
+
+/* ---------------- TextType ---------------- */
+export function TextType({
+  text,
+  speed = 14,
+  className = '',
+}: {
+  text: string;
+  speed?: number;
+  className?: string;
+}) {
+  const [shown, setShown] = useState(() => (prefersReducedMotion() ? text.length : 0));
+
+  useEffect(() => {
+    if (prefersReducedMotion() || text.length <= 2) {
+      setShown(text.length);
+      return;
+    }
+    setShown(0);
+    let idx = 0;
+    const stepSize = text.length > 180 ? 3 : 2;
+    const id = window.setInterval(() => {
+      idx = Math.min(text.length, idx + stepSize);
+      setShown(idx);
+      if (idx >= text.length) window.clearInterval(id);
+    }, speed);
+    return () => window.clearInterval(id);
+  }, [text, speed]);
+
+  return (
+    <span className={className} aria-label={text}>
+      <span aria-hidden="true">{text.slice(0, shown)}</span>
+    </span>
+  );
+}
+
+/* ---------------- Magnet ---------------- */
+export function Magnet({
+  children,
+  strength = 0.14,
+  className = '',
+}: {
+  children: React.ReactNode;
+  strength?: number;
+  className?: string;
+}) {
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const ref = useRef<HTMLDivElement>(null);
+
+  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (prefersReducedMotion() || !ref.current) return;
+    if (typeof window !== 'undefined' && !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    const rect = ref.current.getBoundingClientRect();
+    const dx = e.clientX - (rect.left + rect.width / 2);
+    const dy = e.clientY - (rect.top + rect.height / 2);
+    setOffset({
+      x: Math.max(-6, Math.min(6, dx * strength)),
+      y: Math.max(-5, Math.min(5, dy * strength)),
+    });
+  };
+
+  return (
+    <div
+      ref={ref}
+      className={className}
+      style={{
+        transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
+        transition: offset.x === 0 && offset.y === 0 ? 'transform .28s cubic-bezier(.22,1,.36,1)' : 'transform .08s linear',
+        width: '100%',
+      }}
+      onMouseMove={handleMove}
+      onMouseLeave={() => setOffset({ x: 0, y: 0 })}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ---------------- ShimmerBlock ---------------- */
+export function ShimmerBlock({
+  height = 18,
+  width = '100%',
+  radius = 12,
+  className = '',
+}: {
+  height?: number;
+  width?: string | number;
+  radius?: number;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`shimmer-block ${className}`}
+      aria-hidden="true"
+      style={{
+        display: 'block',
+        height,
+        width,
+        borderRadius: radius,
+      }}
+    />
   );
 }

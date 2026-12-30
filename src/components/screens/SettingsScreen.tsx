@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   effectiveIsAdmin,
   eraseAllData,
@@ -8,6 +9,7 @@ import {
   setDemoMode,
   setRoute,
   setTheme,
+  signOutAccount,
   togglePref,
   updateProfile,
   useStore,
@@ -40,7 +42,7 @@ const PREF_ICON: Record<string, string> = {
 };
 
 export function SettingsScreen() {
-  const { data, theme, syncState, userEmail } = useStore();
+  const { data, theme, syncState, userEmail, userId } = useStore();
   const [name, setName] = useState(data.profile.name);
   const [upi, setUpi] = useState(data.profile.upi);
   const [phone, setPhone] = useState(data.profile.phone);
@@ -148,6 +150,9 @@ export function SettingsScreen() {
 
       <Card className="stack">
         <SectionTitle>Notifications</SectionTitle>
+        <p className="small muted">
+          These toggles control your in-app alerts. WhatsApp reminders always open in WhatsApp for you to send manually. Browser push notifications are not enabled in this build.
+        </p>
         <div className="prefs">
           {PREF_ORDER.map((type) => {
             const fixed = prefFixed(type);
@@ -242,9 +247,16 @@ export function SettingsScreen() {
           </tbody>
         </table>
         <div className="acts">
-          <button type="button" className="btn ghost sm" onClick={resetSampleData}>
-            Reset sample data
-          </button>
+          {userId ? (
+            <button type="button" className="btn ghost sm" onClick={() => void signOutAccount()}>
+              Sign out
+            </button>
+          ) : null}
+          {!isSupabaseConfigured ? (
+            <button type="button" className="btn ghost sm" onClick={resetSampleData}>
+              Reset sample data
+            </button>
+          ) : null}
         </div>
         {!confirmErase ? (
           <button type="button" className="link small owe" style={{ justifySelf: 'start' }} onClick={() => setConfirmErase(true)}>
@@ -252,7 +264,7 @@ export function SettingsScreen() {
           </button>
         ) : (
           <div className="panel">
-            <p className="small owe">This wipes all groups and profile details in this browser and returns to onboarding.</p>
+            <p className="small owe">This wipes all groups and profile details and returns to onboarding.</p>
             <div className="acts">
               <button
                 type="button"

@@ -16,8 +16,10 @@ export const DAY = 864e5;
 export const LIMIT = 7;
 
 export function toPaise(v: string | number | null | undefined): number {
-  const n = parseFloat(String(v ?? '').replace(/[,\s₹]/g, ''));
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0;
+  const raw = String(v ?? '').replace(/[,\s₹]/g, '').trim();
+  if (!raw || raw.startsWith('-')) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 && n <= 1e7 ? Math.round(n * 100) : 0;
 }
 
 export function fmt(paise: number): string {
@@ -263,7 +265,7 @@ export function computeShares(
   list: Array<{ id: string; on: boolean; val: string }>
 ): { shares?: Record<string, number>; error?: string; left?: number } {
   const active = list.filter((p) => p.on);
-  if (!total) return { error: 'Enter a bill amount above zero.' };
+  if (!Number.isInteger(total) || total <= 0) return { error: 'Enter a bill amount above zero.' };
   if (total > 1e9) return { error: 'That amount looks too large. Check the total.' };
   if (!active.length) return { error: 'Pick at least one person to split between.' };
 
@@ -271,18 +273,28 @@ export function computeShares(
 
   if (mode === 'exact') {
     let sum = 0;
-    active.forEach((p) => {
-      const val = toPaise(p.val);
+    for (const p of active) {
+      const raw = String(p.val ?? '').replace(/[,\s₹]/g, '').trim();
+      if (raw.startsWith('-')) return { error: 'Individual amounts cannot be negative.' };
+      const val = raw ? toPaise(raw) : 0;
+      if (raw && val === 0 && Number(raw) !== 0) return { error: 'Enter valid amounts for each person.' };
       shares[p.id] = val;
       sum += val;
-    });
+    }
     if (sum < total) return { error: `${fmt(total - sum)} still to assign.`, left: total - sum };
     if (sum > total) return { error: `These add up to ${fmt(sum - total)} more than the bill.` };
   } else if (mode === 'percent') {
-    const nums = active.map((p) => {
-      const n = parseFloat(p.val);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    });
+    const nums: number[] = [];
+    for (const p of active) {
+      const raw = String(p.val ?? '').trim();
+      if (!raw) {
+        nums.push(0);
+        continue;
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) return { error: 'Percentages cannot be negative or invalid.' };
+      nums.push(n);
+    }
     const sum = nums.reduce((a, b) => a + b, 0);
     const tol = 100 - 0.0051 * Math.max(1, active.length);
     if (sum < tol) return { error: `${Math.round((100 - sum) * 100) / 100}% still to assign.` };
@@ -300,10 +312,17 @@ export function computeShares(
       }
     }
   } else if (mode === 'shares') {
-    const nums = active.map((p) => {
-      const n = parseFloat(p.val);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    });
+    const nums: number[] = [];
+    for (const p of active) {
+      const raw = String(p.val ?? '').trim();
+      if (!raw) {
+        nums.push(0);
+        continue;
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0 || n > 1000) return { error: 'Shares must be valid positive numbers.' };
+      nums.push(n);
+    }
     const sum = nums.reduce((a, b) => a + b, 0);
     if (!sum) return { error: 'Give at least one person a share.' };
     let used = 0;
@@ -330,6 +349,10 @@ export function computeShares(
   for (const k in shares) {
     if (!shares[k]) delete shares[k];
   }
+  const allocated = Object.values(shares).reduce((a, b) => a + b, 0);
+  if (allocated !== total) {
+    return { error: 'Split amounts do not add up to the bill total.' };
+  }
   return { shares };
 }
 
@@ -341,7 +364,7 @@ export function itemShares(
   const raw: Record<string, number> = {};
   let sum = 0;
 
-  if (!total) return { error: 'Enter a bill amount above zero.' };
+  if (!Number.isInteger(total) || total <= 0) return { error: 'Enter a bill amount above zero.' };
   if (total > 1e9) return { error: 'That amount looks too large. Check the total.' };
   if (!rows.length) return { error: 'Add at least one item and its price.' };
 
@@ -349,16 +372,18 @@ export function itemShares(
     const it = rows[i];
     const p = toPaise(it.price);
     const label = it.name.trim() ? `“${it.name.trim()}”` : `item ${i + 1}`;
-    if (!p) return { error: `Add a price for ${label}.` };
-    if (!it.who.length) return { error: `Pick who had ${label}.` };
+    if (!p) return { error: `Add a valid positive price for ${label}.` };
+    const uniqueWho = Array.from(new Set(it.who.filter(Boolean)));
+    if (!uniqueWho.length) return { error: `Pick who had ${label}.` };
     sum += p;
-    for (let c = 0; c < it.who.length; c++) {
-      const m = it.who[(c + i) % it.who.length];
-      raw[m] = (raw[m] || 0) + Math.floor(p / it.who.length) + (c < p % it.who.length ? 1 : 0);
+    for (let c = 0; c < uniqueWho.length; c++) {
+      const m = uniqueWho[(c + i) % uniqueWho.length];
+      raw[m] = (raw[m] || 0) + Math.floor(p / uniqueWho.length) + (c < p % uniqueWho.length ? 1 : 0);
     }
   }
 
   const keys = Object.keys(raw).filter((k) => raw[k]);
+  if (!keys.length || sum <= 0) return { error: 'Add at least one priced item.' };
   const shares: Record<string, number> = {};
   let used = 0;
   keys.forEach((k) => {
@@ -367,11 +392,16 @@ export function itemShares(
   });
   for (let i = 0; used !== total; i = (i + 1) % keys.length) {
     const step = used < total ? 1 : -1;
+    if (step < 0 && shares[keys[i]] <= 0) continue;
     shares[keys[i]] += step;
     used += step;
   }
   for (const k in shares) {
     if (!shares[k]) delete shares[k];
+  }
+  const allocated = Object.values(shares).reduce((a, b) => a + b, 0);
+  if (allocated !== total) {
+    return { error: 'Item shares could not be balanced to the bill total.' };
   }
   return { shares, items: sum };
 }

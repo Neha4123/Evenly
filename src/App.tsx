@@ -15,12 +15,13 @@ import { PlusScreen } from './components/screens/PlusScreen';
 import { ProfileScreen } from './components/screens/ProfileScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { SettlementsScreen } from './components/screens/SettlementsScreen';
-import { ClickSpark } from './components/ui/MotionBits';
+import { ClickSpark, ShimmerBlock } from './components/ui/MotionBits';
 import { Icon, LogoMark } from './components/ui/Shared';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
   bootStore,
   clearFlash,
+  effectiveIsAdmin,
   getUnreadCount,
   navTo,
   openAlerts,
@@ -61,7 +62,7 @@ class ErrorBoundary extends React.Component<
 }
 
 function EvenlyShell() {
-  const { data, route, syncState, undoAvailable, enterTick } = useStore();
+  const { data, route, syncState, undoAvailable, enterTick, authChecked, userId } = useStore();
 
   useEffect(() => {
     void bootStore();
@@ -72,11 +73,20 @@ function EvenlyShell() {
     route.tab === 'home' ? 0 : route.tab === 'groups' ? 1 : route.tab === 'settle' ? 3 : 4;
   const unread = getUnreadCount();
   const inSheet = Boolean(route.sheet);
+  const needsSignIn = isSupabaseConfigured && !userId;
 
   let body: React.ReactNode;
   if (route.doc) {
     body = <LegalDocScreen doc={route.doc} />;
-  } else if (!data.profile.onboarded || route.authMode) {
+  } else if (isSupabaseConfigured && !authChecked) {
+    body = (
+      <div className="card stack" style={{ marginTop: 48 }} role="status" aria-label="Checking your session">
+        <ShimmerBlock height={24} width="48%" />
+        <ShimmerBlock height={16} width="78%" />
+        <ShimmerBlock height={44} radius={14} />
+      </div>
+    );
+  } else if (needsSignIn || !data.profile.onboarded || route.authMode) {
     body = <OnboardingScreen />;
   } else if (route.sheet === 'expense') {
     body = <ExpenseFormScreen />;
@@ -96,13 +106,15 @@ function EvenlyShell() {
     if (route.more === 'plus') body = <PlusScreen />;
     else if (route.more === 'settings') body = <SettingsScreen />;
     else if (route.more === 'calc') body = <CalculatorScreen />;
-    else if (route.more === 'analytics') body = <AnalyticsScreen />;
-    else body = <ProfileScreen />;
+    else if (route.more === 'analytics') {
+      body = effectiveIsAdmin() ? <AnalyticsScreen /> : <ProfileScreen />;
+    } else body = <ProfileScreen />;
   } else {
     body = <HomeScreen />;
   }
 
-  const showChrome = !route.doc && data.profile.onboarded && !route.authMode && !inSheet;
+  const showChrome =
+    !route.doc && (!isSupabaseConfigured || authChecked) && !needsSignIn && data.profile.onboarded && !route.authMode && !inSheet;
 
   return (
     <ClickSpark>
@@ -121,21 +133,37 @@ function EvenlyShell() {
             <button
               type="button"
               className="mark"
-              style={{ all: 'unset', display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', fontFamily: 'var(--display)', fontWeight: 800, fontSize: 23, letterSpacing: '-.03em' }}
+              style={{
+                background: 'none',
+                border: 0,
+                padding: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 9,
+                cursor: 'pointer',
+                fontFamily: 'var(--display)',
+                fontWeight: 800,
+                fontSize: 23,
+                letterSpacing: '-.03em',
+                color: 'inherit',
+                borderRadius: 10,
+              }}
               onClick={() => navTo('home')}
             >
               <LogoMark />
               <span>evenly</span>
             </button>
             <div className="topr">
-              <span className={`sync ${syncState === 'offline' ? 'warn' : ''}`}>
+              <span className={`sync ${syncState === 'offline' || syncState === 'error' ? 'warn' : ''}`}>
                 {syncState === 'offline'
                   ? 'Offline — changes kept here'
-                  : syncState === 'saving'
-                    ? 'Saving…'
-                    : syncState === 'preview'
-                      ? 'Sample preview'
-                      : 'Saved'}
+                  : syncState === 'error'
+                    ? 'Sync error — retry'
+                    : syncState === 'saving'
+                      ? 'Saving…'
+                      : syncState === 'preview'
+                        ? 'Sample preview'
+                        : 'Saved'}
               </span>
               <button
                 type="button"

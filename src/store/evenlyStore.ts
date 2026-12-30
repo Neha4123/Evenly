@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { createSampleData } from '../data/sampleData';
-import { answerQuestionFallback, buildReminderFallback, callEdgeAi } from '../lib/ai';
+import {
+  answerQuestionFallback,
+  askAi,
+  buildReminderFallback,
+  fetchAiStatus,
+  generateAiReminder,
+  parseExpenseWithAi,
+  scanBillWithAi,
+} from '../lib/ai';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   DataState,
@@ -18,40 +26,85 @@ import type {
 } from '../types/evenly';
 import { AVATARS } from '../utils/avatarsData';
 import { TERMS_DATE } from '../utils/constants';
-import { checkUpi, clone, genCode, prefOn, setPref, todayIso, uid } from '../utils/format';
+import {
+  checkUpi,
+  clone,
+  genCode,
+  isValidEmail,
+  isValidIsoDate,
+  normalizeCode,
+  prefOn,
+  sanitizeText,
+  secureRandomInt,
+  setPref,
+  todayIso,
+  uid,
+} from '../utils/format';
 import { alerts, computeShares, DAY, fmt, itemShares, pairs, rupees, toPaise } from '../utils/ledger';
-import { diffGroup, fromRow, GROUP_SELECT } from '../utils/sync';
+import { diffGroup, fromRow, GROUP_SELECT, rebaseGroup } from '../utils/sync';
 
 const STORAGE_KEY = 'evenly_state_v1';
 const THEME_KEY = 'evenly_theme';
+
+export interface ScoreboardTotals {
+  users_onboarded: number;
+  real_groups: number;
+  real_expenses: number;
+  confirmed_paid_paise: number;
+  within7_confirmed_paid_paise: number;
+  plus_answers: Record<string, number>;
+}
 
 export interface StoreSnapshot {
   data: DataState;
   route: RouteState;
   draft: ExpenseDraft | null;
   requests: JoinRequest[];
-  syncState: 'preview' | 'saved' | 'saving' | 'offline';
+  syncState: 'preview' | 'saved' | 'saving' | 'offline' | 'error';
+  syncError: string;
+  aiAvailable: boolean;
   userId: string | null;
   userEmail: string | null;
   isAnonymous: boolean;
   isAdmin: boolean;
+  authChecked: boolean;
+  scoreboard: ScoreboardTotals | null;
   undoAvailable: boolean;
   enterTick: number;
   theme: 'system' | 'light' | 'dark';
   version: number;
 }
 
+function createEmptyData(): DataState {
+  return {
+    profile: {
+      name: '',
+      upi: '',
+      phone: '',
+      tone: 'friendly',
+      onboarded: false,
+      createdAt: Date.now(),
+      prefs: {},
+      read: {},
+      avatar: { k: secureRandomInt(AVATARS.count) },
+    },
+    groups: [],
+  };
+}
+
 function loadInitialData(): DataState {
-  if (!isSupabaseConfigured) {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as DataState;
-        if (parsed && parsed.profile && Array.isArray(parsed.groups)) return parsed;
-      }
-    } catch {
-      // ignore corrupted storage
+  if (isSupabaseConfigured) {
+    // Never seed fake sample groups into a real Supabase-configured session
+    return createEmptyData();
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DataState;
+      if (parsed && parsed.profile && Array.isArray(parsed.groups)) return parsed;
     }
+  } catch {
+    // ignore corrupted storage
   }
   return createSampleData();
 }
@@ -110,10 +163,14 @@ let state: StoreSnapshot = {
   draft: null,
   requests: [],
   syncState: isSupabaseConfigured ? 'saved' : 'preview',
+  syncError: '',
+  aiAvailable: false,
   userId: null,
   userEmail: null,
   isAnonymous: false,
   isAdmin: false,
+  authChecked: !isSupabaseConfigured,
+  scoreboard: null,
   undoAvailable: false,
   enterTick: 0,
   theme: loadTheme(),
@@ -121,12 +178,42 @@ let state: StoreSnapshot = {
 };
 
 let undoSnapshot: DataState | null = null;
+let undoGroupId: string | null = null;
 let flashTimer: ReturnType<typeof setTimeout> | null = null;
 let undoTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSyncedGroups: Record<string, Group> = {};
+const groupSyncQueues: Record<string, Promise<void>> = {};
+let authSubscribed = false;
+let hashSubscribed = false;
+let lastExpenseSubmitAt = 0;
+let lastSettlementSubmitKey = '';
+let lastSettlementSubmitAt = 0;
 const listeners = new Set<() => void>();
 
 applyTheme(state.theme);
+
+function mapAuthError(err: unknown): string {
+  const msg = String((err as { message?: string })?.message || '').toLowerCase();
+  if (msg.includes('invalid login') || msg.includes('invalid credentials')) {
+    return 'Incorrect email or password. Please try again.';
+  }
+  if (msg.includes('already registered') || msg.includes('already exists')) {
+    return 'An account with this email already exists. Try signing in instead.';
+  }
+  if (msg.includes('email not confirmed')) {
+    return 'Please confirm your email address using the link we sent before signing in.';
+  }
+  if (msg.includes('rate limit') || msg.includes('too many')) {
+    return 'Too many attempts. Please wait a minute and try again.';
+  }
+  if (msg.includes('password')) {
+    return 'Choose a stronger password (at least 8 characters).';
+  }
+  if (msg.includes('network') || msg.includes('fetch')) {
+    return 'Network error. Check your connection and try again.';
+  }
+  return 'Could not complete that account action right now. Please try again.';
+}
 
 function emit(bumpEnter = false) {
   state = {
@@ -145,19 +232,22 @@ function emit(bumpEnter = false) {
   listeners.forEach((fn) => fn());
 }
 
-function setFlash(msg: string, withUndo?: DataState, label = 'Undo') {
+function setFlash(msg: string, withUndo?: DataState, label = 'Undo', touchedGroupId?: string) {
   if (flashTimer) clearTimeout(flashTimer);
   if (undoTimer) clearTimeout(undoTimer);
   undoSnapshot = withUndo || null;
+  undoGroupId = touchedGroupId || null;
   state = { ...state, route: { ...state.route, flash: msg, undoLabel: withUndo ? label : '' } };
   flashTimer = setTimeout(() => {
     state = { ...state, route: { ...state.route, flash: '', undoLabel: '' } };
     undoSnapshot = null;
+    undoGroupId = null;
     emit();
   }, withUndo ? 10000 : 7000);
   if (withUndo) {
     undoTimer = setTimeout(() => {
       undoSnapshot = null;
+      undoGroupId = null;
       emit();
     }, 10000);
   }
@@ -168,13 +258,16 @@ export function clearFlash() {
   if (flashTimer) clearTimeout(flashTimer);
   state = { ...state, route: { ...state.route, flash: '', undoLabel: '' } };
   undoSnapshot = null;
+  undoGroupId = null;
   emit();
 }
 
 export function performUndo() {
   if (!undoSnapshot) return;
   const prev = undoSnapshot;
+  const gid = undoGroupId;
   undoSnapshot = null;
+  undoGroupId = null;
   if (flashTimer) clearTimeout(flashTimer);
   if (undoTimer) clearTimeout(undoTimer);
   state = {
@@ -182,11 +275,24 @@ export function performUndo() {
     data: prev,
     route: { ...state.route, flash: 'Undone.', undoLabel: '' },
   };
+  if (gid) {
+    const g = prev.groups.find((x) => x.id === gid);
+    if (g) enqueueGroupSync(g);
+  }
   flashTimer = setTimeout(() => {
     state = { ...state, route: { ...state.route, flash: '' } };
     emit();
   }, 3500);
   emit();
+}
+
+function enqueueGroupSync(next: Group) {
+  if (!supabase || !state.userId) return;
+  const snapshot = clone(next);
+  const prevQueue = groupSyncQueues[snapshot.id] || Promise.resolve();
+  groupSyncQueues[snapshot.id] = prevQueue
+    .catch(() => {})
+    .then(() => syncGroupToSupabase(snapshot));
 }
 
 async function syncGroupToSupabase(next: Group) {
@@ -195,23 +301,74 @@ async function syncGroupToSupabase(next: Group) {
   if (!prev) return;
   const ops = diffGroup(prev, next);
   if (!ops.length) return;
-  state = { ...state, syncState: 'saving' };
+  state = { ...state, syncState: 'saving', syncError: '' };
   emit();
   try {
     const { error } = await supabase.rpc('change_group', {
       p_group: next.id,
       p_ops: ops,
     });
-    if (error) throw error;
+    if (error) {
+      // Attempt conflict recovery by reloading remote and rebasing cleanly
+      const { data: row } = await supabase
+        .from('groups')
+        .select(GROUP_SELECT)
+        .eq('id', next.id)
+        .maybeSingle();
+      if (row) {
+        const remote = fromRow(row);
+        const rebased = rebaseGroup(remote, prev, next);
+        lastSyncedGroups[next.id] = clone(remote);
+        const idx = state.data.groups.findIndex((g) => g.id === next.id);
+        if (idx >= 0) {
+          const updated = clone(state.data);
+          rebased.group.me = updated.groups[idx].me;
+          updated.groups[idx] = rebased.group;
+          state = { ...state, data: updated };
+        }
+        if (rebased.lost.length) {
+          setFlash(`Someone else updated ${rebased.lost[0]}. Showing the latest version.`);
+        }
+      }
+      throw error;
+    }
     lastSyncedGroups[next.id] = clone(next);
-    state = { ...state, syncState: 'saved' };
+    state = { ...state, syncState: 'saved', syncError: '' };
   } catch {
-    state = { ...state, syncState: navigator.onLine ? 'saved' : 'offline' };
+    state = {
+      ...state,
+      syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+      syncError: 'Could not save your latest change to the server. Please check your connection and try again.',
+    };
+    setFlash(state.syncError);
   }
   emit();
 }
 
-function updateData(mutator: (draft: DataState) => void, options?: { undoMsg?: string; touchedGroupId?: string }) {
+async function syncProfileToSupabase() {
+  if (!supabase || !state.userId) return;
+  try {
+    const { error } = await supabase.from('private_docs').upsert({
+      user_id: state.userId,
+      doc_id: 'profile',
+      data: state.data.profile,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw error;
+  } catch {
+    state = {
+      ...state,
+      syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+      syncError: 'Could not sync your profile settings.',
+    };
+    emit();
+  }
+}
+
+function updateData(
+  mutator: (draft: DataState) => void,
+  options?: { undoMsg?: string; touchedGroupId?: string }
+) {
   const before = options?.undoMsg ? clone(state.data) : undefined;
   const next = clone(state.data);
   mutator(next);
@@ -220,11 +377,11 @@ function updateData(mutator: (draft: DataState) => void, options?: { undoMsg?: s
     const g = next.groups.find((x) => x.id === options.touchedGroupId);
     if (g) {
       g.updatedAt = Date.now();
-      void syncGroupToSupabase(g);
+      enqueueGroupSync(g);
     }
   }
   if (options?.undoMsg && before) {
-    setFlash(options.undoMsg, before, 'Undo');
+    setFlash(options.undoMsg, before, 'Undo', options.touchedGroupId);
   } else {
     emit();
   }
@@ -260,37 +417,321 @@ export function getUnreadCount(): number {
   return getAlerts().filter((a) => !read[a.key]).length;
 }
 
-export async function bootStore() {
+function readJoinHash() {
+  if (typeof window === 'undefined') return;
+  const match = /^#join=([A-Za-z0-9-]{6,12})$/.exec(window.location.hash || '');
+  if (match) {
+    const code = normalizeCode(match[1]);
+    if (code.length >= 6) {
+      state = {
+        ...state,
+        route: { ...state.route, tab: 'groups', groupId: null, joinCode: code },
+      };
+      emit();
+    }
+  }
+}
+
+async function hydrateSupabaseUser(user: { id: string; email?: string | null; is_anonymous?: boolean }) {
   if (!supabase) return;
+  state = {
+    ...state,
+    userId: user.id,
+    userEmail: user.email || null,
+    isAnonymous: Boolean(user.is_anonymous),
+    authChecked: true,
+    syncState: 'saving',
+    syncError: '',
+  };
+  emit();
   try {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const user = sessionData?.session?.user;
-    if (!user) return;
-    state = {
-      ...state,
-      userId: user.id,
-      userEmail: user.email || null,
-      isAnonymous: Boolean(user.is_anonymous),
-    };
-    const { data: rows } = await supabase.from('groups').select(GROUP_SELECT);
-    if (Array.isArray(rows) && rows.length) {
-      const parsed = rows.map(fromRow);
-      lastSyncedGroups = {};
+    const [profileRes, groupsRes, adminRes, reqRes] = await Promise.all([
+      supabase
+        .from('private_docs')
+        .select('data')
+        .eq('user_id', user.id)
+        .eq('doc_id', 'profile')
+        .maybeSingle(),
+      supabase.from('groups').select(GROUP_SELECT),
+      supabase.rpc('is_admin'),
+      supabase.from('join_requests').select('id,group_id,user_id,name,note,at,status').eq('status', 'pending'),
+    ]);
+
+    const nextData = clone(state.data);
+    if (profileRes.data?.data && typeof profileRes.data.data === 'object') {
+      nextData.profile = { ...nextData.profile, ...(profileRes.data.data as Partial<DataState['profile']>) };
+    }
+
+    lastSyncedGroups = {};
+    if (Array.isArray(groupsRes.data)) {
+      const parsed = groupsRes.data.map(fromRow);
       parsed.forEach((g) => {
         const myMem = g.members.find((m) => m.uid === user.id);
         g.me = myMem?.id || g.members[0]?.id || 'me';
         lastSyncedGroups[g.id] = clone(g);
       });
-      state = {
-        ...state,
-        data: { ...state.data, groups: parsed },
-        syncState: 'saved',
-      };
+      nextData.groups = parsed;
     }
+
+    const verifiedAdmin = adminRes.error ? false : Boolean(adminRes.data);
+    const joinRequests: JoinRequest[] = Array.isArray(reqRes.data)
+      ? reqRes.data.map((r) => ({
+          id: r.id,
+          groupId: r.group_id,
+          groupName: nextData.groups.find((g) => g.id === r.group_id)?.name || 'Group',
+          userId: r.user_id,
+          name: r.name,
+          note: r.note || '',
+          at: Number(r.at) || Date.now(),
+        }))
+      : [];
+
+    state = {
+      ...state,
+      data: nextData,
+      isAdmin: verifiedAdmin,
+      requests: joinRequests,
+      syncState: 'saved',
+      syncError: '',
+    };
+    if (verifiedAdmin) {
+      void fetchScoreboardTotals();
+    }
+  } catch {
+    state = {
+      ...state,
+      syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+      syncError: 'Could not load your latest groups. Please refresh or check your connection.',
+    };
+  }
+  emit();
+}
+
+export async function fetchScoreboardTotals() {
+  if (!supabase || !state.isAdmin) return;
+  try {
+    const { data, error } = await supabase.rpc('scoreboard_totals');
+    if (error || !data) return;
+    state = { ...state, scoreboard: data as ScoreboardTotals };
     emit();
   } catch {
-    state = { ...state, syncState: 'offline' };
+    // ignore
+  }
+}
+
+export async function bootStore() {
+  if (!hashSubscribed && typeof window !== 'undefined') {
+    hashSubscribed = true;
+    window.addEventListener('hashchange', readJoinHash);
+    readJoinHash();
+  }
+
+  void fetchAiStatus().then((status) => {
+    state = { ...state, aiAvailable: status.available };
     emit();
+  });
+
+  if (!supabase) {
+    state = { ...state, authChecked: true };
+    emit();
+    return;
+  }
+
+  if (!authSubscribed) {
+    authSubscribed = true;
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        state = {
+          ...state,
+          userId: session?.user?.id || null,
+          userEmail: session?.user?.email || null,
+          route: { ...state.route, authMode: 'new' },
+          authChecked: true,
+        };
+        emit(true);
+        return;
+      }
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        lastSyncedGroups = {};
+        undoSnapshot = null;
+        state = {
+          ...state,
+          data: createEmptyData(),
+          requests: [],
+          draft: null,
+          userId: null,
+          userEmail: null,
+          isAnonymous: false,
+          isAdmin: false,
+          scoreboard: null,
+          syncState: 'saved',
+          syncError: '',
+          authChecked: true,
+          route: { ...initialRoute, flash: event === 'SIGNED_OUT' ? 'Signed out safely.' : '' },
+        };
+        emit(true);
+        return;
+      }
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        void hydrateSupabaseUser(session.user);
+      }
+    });
+  }
+
+  try {
+    const { data: sessionData, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const user = sessionData?.session?.user;
+    if (!user) {
+      state = { ...state, authChecked: true, syncState: 'saved' };
+      emit();
+      return;
+    }
+    await hydrateSupabaseUser(user);
+  } catch {
+    state = {
+      ...state,
+      authChecked: true,
+      syncState: 'offline',
+      syncError: 'Could not reach the account server right now.',
+    };
+    emit();
+  }
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<string> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) return 'Enter a valid email address.';
+  if (!password || password.length < 6) return 'Enter your password.';
+  if (!supabase) return 'Live accounts require Supabase environment variables.';
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    if (error || !data.user) return mapAuthError(error);
+    state = { ...state, route: { ...state.route, authMode: null } };
+    await hydrateSupabaseUser(data.user);
+    return '';
+  } catch (err) {
+    return mapAuthError(err);
+  }
+}
+
+export async function signUpWithEmail(email: string, password: string, name: string): Promise<{ error: string; message?: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanName = sanitizeText(name, 80);
+  if (!cleanName) return { error: 'Enter your name first.' };
+  if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
+  if (!password || password.length < 8) return { error: 'Use a password of at least 8 characters.' };
+  if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
+  try {
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: { data: { name: cleanName } },
+    });
+    if (error) return { error: mapAuthError(error) };
+    if (data.session?.user) {
+      updateProfile({ name: cleanName });
+      state = { ...state, route: { ...state.route, authMode: null, step: 1 } };
+      await hydrateSupabaseUser(data.session.user);
+      return { error: '' };
+    }
+    return { error: '', message: 'Check your email to confirm your account before signing in.' };
+  } catch (err) {
+    return { error: mapAuthError(err) };
+  }
+}
+
+export async function sendPasswordReset(email: string): Promise<{ error: string; message?: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
+  if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
+  try {
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+    if (error) return { error: mapAuthError(error) };
+    return { error: '', message: 'If an account exists for that email, a reset link is on its way.' };
+  } catch (err) {
+    return { error: mapAuthError(err) };
+  }
+}
+
+export async function updateAccountPassword(password: string): Promise<string> {
+  if (!password || password.length < 8) return 'Use a password of at least 8 characters.';
+  if (!supabase) return 'Live accounts require Supabase environment variables.';
+  try {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) return mapAuthError(error);
+    state = { ...state, route: { ...state.route, authMode: null, flash: 'Password updated.' } };
+    emit(true);
+    return '';
+  } catch (err) {
+    return mapAuthError(err);
+  }
+}
+
+export async function signOutAccount() {
+  if (supabase) {
+    await supabase.auth.signOut().catch(() => {});
+  }
+  lastSyncedGroups = {};
+  undoSnapshot = null;
+  state = {
+    ...state,
+    data: isSupabaseConfigured ? createEmptyData() : createSampleData(),
+    requests: [],
+    draft: null,
+    userId: null,
+    userEmail: null,
+    isAnonymous: false,
+    isAdmin: false,
+    scoreboard: null,
+    route: { ...initialRoute, flash: 'Signed out safely.' },
+  };
+  emit(true);
+}
+
+export async function lookupInviteCode(rawCode: string): Promise<{ error?: string; name?: string; memberCount?: number; alreadyIn?: boolean }> {
+  const code = normalizeCode(rawCode);
+  if (code.length < 6) return { error: 'Enter the 8-character invite code your friend shared.' };
+  const existing = state.data.groups.find((g) => normalizeCode(g.code) === code);
+  if (existing) {
+    return { alreadyIn: true, name: existing.name };
+  }
+  if (!supabase || !state.userId) {
+    return { error: 'Connect Supabase and sign in to join a friend’s shared group.' };
+  }
+  try {
+    const { data, error } = await supabase.rpc('find_group', { p_code: code });
+    if (error) return { error: 'Could not check that invite code right now.' };
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) return { error: 'That invite code is invalid, paused, or expired.' };
+    return { name: row.group_name, memberCount: row.member_count };
+  } catch {
+    return { error: 'Could not check that invite code right now.' };
+  }
+}
+
+export async function requestToJoinGroup(rawCode: string, note = ''): Promise<string> {
+  const code = normalizeCode(rawCode);
+  if (!supabase || !state.userId) {
+    return 'Connect Supabase and sign in to request to join a group.';
+  }
+  try {
+    const { error } = await supabase.rpc('request_join_group', {
+      p_code: code,
+      p_name: sanitizeText(state.data.profile.name, 80) || 'Friend',
+      p_note: sanitizeText(note, 200),
+    });
+    if (error) {
+      const m = String(error.message || '').toLowerCase();
+      if (m.includes('already')) return 'You are already in this group.';
+      if (m.includes('expired') || m.includes('invalid')) return 'That invite code is invalid or expired.';
+      return 'Could not send the join request right now.';
+    }
+    setFlash('Join request sent to the group owner.');
+    return '';
+  } catch {
+    return 'Could not send the join request right now.';
   }
 }
 
@@ -325,6 +766,12 @@ export function navTo(tab: NavTab) {
 }
 
 export function openGroup(groupId: string) {
+  const exists = state.data.groups.some((g) => g.id === groupId);
+  if (!exists) {
+    navTo('groups');
+    setFlash('That group is unavailable or you no longer have access.');
+    return;
+  }
   state = {
     ...state,
     draft: null,
@@ -345,6 +792,11 @@ export function openGroup(groupId: string) {
 }
 
 export function openExpenseDetail(groupId: string, expenseId: string) {
+  const g = state.data.groups.find((x) => x.id === groupId);
+  if (!g || !g.expenses.some((e) => e.id === expenseId)) {
+    setFlash('That expense is no longer available.');
+    return;
+  }
   state = {
     ...state,
     draft: null,
@@ -364,6 +816,7 @@ export function openExpenseDetail(groupId: string, expenseId: string) {
 }
 
 export function openMembersSheet(groupId: string) {
+  if (!state.data.groups.some((g) => g.id === groupId)) return;
   state = {
     ...state,
     draft: null,
@@ -396,6 +849,10 @@ export function closeSheet() {
 }
 
 export function openMoreSub(sub: 'plus' | 'settings' | 'calc' | 'analytics') {
+  if (sub === 'analytics' && !effectiveIsAdmin()) {
+    setFlash('Product analytics is restricted to authorized administrators.');
+    return;
+  }
   state = {
     ...state,
     draft: null,
@@ -408,6 +865,9 @@ export function openMoreSub(sub: 'plus' | 'settings' | 'calc' | 'analytics') {
       doc: null,
     },
   };
+  if (sub === 'analytics' && supabase && state.isAdmin) {
+    void fetchScoreboardTotals();
+  }
   scrollTop();
   emit(true);
 }
@@ -486,6 +946,8 @@ export function setRoute(patch: Partial<RouteState>) {
 }
 
 export function togglePreviewAdmin() {
+  // Strictly disabled in live Supabase mode
+  if (isSupabaseConfigured) return;
   state = { ...state, route: { ...state.route, previewAdmin: !state.route.previewAdmin } };
   emit();
 }
@@ -510,12 +972,14 @@ export function markAllAlertsRead() {
       d.profile.read[a.key] = now;
     });
   });
+  void syncProfileToSupabase();
 }
 
 export function markAlertRead(key: string) {
   updateData((d) => {
     d.profile.read = { ...(d.profile.read || {}), [key]: Date.now() };
   });
+  void syncProfileToSupabase();
 }
 
 export function showMoreExpenses() {
@@ -630,8 +1094,8 @@ export function changeDraftMode(mode: SplitMode) {
       });
     }
   } else if (mode === 'percent' && activeIds.length) {
-    const each = Math.floor((10000 / activeIds.length)) / 100;
-    let rem = Math.round((100 - each * activeIds.length) * 100) / 100;
+    const each = Math.floor(10000 / activeIds.length) / 100;
+    const rem = Math.round((100 - each * activeIds.length) * 100) / 100;
     activeIds.forEach((id, idx) => {
       parts[id].val = String(idx === 0 ? Math.round((each + rem) * 100) / 100 : each);
     });
@@ -644,30 +1108,153 @@ export function changeDraftMode(mode: SplitMode) {
   emit();
 }
 
+function applyParsedDraft(g: Group, parsed: Awaited<ReturnType<typeof parseExpenseWithAi>>['draft']) {
+  const cur = state.draft;
+  if (!cur) return;
+  const nextParts = clone(cur.parts);
+  const activeIds = Object.keys(nextParts);
+  const findMemberId = (name: string | null) =>
+    name ? g.members.find((m) => m.name.toLowerCase() === name.toLowerCase())?.id : undefined;
+
+  const matchedPaidBy = findMemberId(parsed.paidBy);
+  if (parsed.participants.length > 0) {
+    const allowed = new Set(parsed.participants.map((n) => findMemberId(n)).filter(Boolean) as string[]);
+    if (allowed.size > 0) {
+      activeIds.forEach((id) => {
+        nextParts[id].on = allowed.has(id);
+      });
+    }
+  }
+
+  const nextItems =
+    parsed.items.length > 0
+      ? parsed.items.map((it) => ({
+          id: uid(),
+          name: it.name,
+          price: String(it.price),
+          who: activeIds.filter((id) => nextParts[id].on),
+        }))
+      : cur.items;
+
+  patchDraft({
+    desc: parsed.desc || cur.desc,
+    amount: parsed.amount != null ? String(parsed.amount) : cur.amount,
+    paidBy: matchedPaidBy || cur.paidBy,
+    date: parsed.date && isValidIsoDate(parsed.date) ? parsed.date : cur.date,
+    mode: parsed.items.length > 0 ? 'items' : cur.mode,
+    parts: nextParts,
+    items: nextItems,
+    aiBusy: false,
+    aiError: '',
+    aiNote: 'Filled from AI — please review every amount and person before saving.',
+  });
+}
+
+export async function runAiParseExpense() {
+  const d = state.draft;
+  if (!d) return;
+  const g = state.data.groups.find((x) => x.id === d.groupId);
+  if (!g) return;
+  const note = d.aiText.trim();
+  if (!note) {
+    patchDraft({ aiError: 'Type a short note like “Dinner ₹1200 paid by Asha split equally”.' });
+    return;
+  }
+  patchDraft({ aiBusy: true, aiError: '', aiNote: '' });
+  try {
+    const res = await parseExpenseWithAi(note, g.members.map((m) => m.name));
+    applyParsedDraft(g, res.draft);
+  } catch (err) {
+    const message = (err as { message?: string })?.message || 'Could not parse that expense right now.';
+    patchDraft({ aiBusy: false, aiError: message });
+  }
+}
+
+export async function runAiScanBill(file: File) {
+  const d = state.draft;
+  if (!d) return;
+  const g = state.data.groups.find((x) => x.id === d.groupId);
+  if (!g) return;
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowed.includes(file.type.toLowerCase())) {
+    patchDraft({ aiError: 'Upload a JPEG, PNG, or WebP photo of your receipt.' });
+    return;
+  }
+  if (file.size > 3.5 * 1024 * 1024) {
+    patchDraft({ aiError: 'That image is too large. Please pick a photo under 3.5 MB.' });
+    return;
+  }
+  patchDraft({ aiBusy: true, aiError: '', aiNote: '' });
+  try {
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read the selected image.'));
+      reader.readAsDataURL(file);
+    });
+    const res = await scanBillWithAi(base64, file.type.toLowerCase(), g.members.map((m) => m.name));
+    applyParsedDraft(g, res.draft);
+  } catch (err) {
+    const message = (err as { message?: string })?.message || 'Could not scan that bill right now.';
+    patchDraft({ aiBusy: false, aiError: message });
+  }
+}
+
 export function saveExpenseDraft(): boolean {
   const d = state.draft;
   if (!d) return false;
+
+  // Prevent accidental double-click duplicate submissions
+  const now = Date.now();
+  if (now - lastExpenseSubmitAt < 700) return false;
+
   const g = state.data.groups.find((x) => x.id === d.groupId);
   if (!g) return false;
+
   const total = toPaise(d.amount);
-  if (!total) {
-    patchDraft({ error: 'Enter a bill amount above zero.', bad: 'amount', tries: d.tries + 1 });
+  if (!total || total > 1e9) {
+    patchDraft({ error: 'Enter a valid bill amount above zero (up to ₹1 crore).', bad: 'amount', tries: d.tries + 1 });
     return false;
   }
-  if (!d.desc.trim()) {
+  const cleanDesc = sanitizeText(d.desc, 140);
+  if (!cleanDesc) {
     patchDraft({ error: 'Add a short description (like Dinner or Rent).', bad: 'desc', tries: d.tries + 1 });
+    return false;
+  }
+  const memberIds = new Set(g.members.map((m) => m.id));
+  if (!memberIds.has(d.paidBy)) {
+    patchDraft({ error: 'Pick a valid person who paid this bill.', bad: 'paidBy', tries: d.tries + 1 });
+    return false;
+  }
+  const safeDate = isValidIsoDate(d.date) ? d.date : todayIso();
+  if (!isValidIsoDate(d.date)) {
+    patchDraft({ error: 'Enter a valid date for this expense.', bad: 'date', tries: d.tries + 1 });
     return false;
   }
 
   let computed: { shares?: Record<string, number>; error?: string };
   if (d.mode === 'items') {
-    computed = itemShares(total, d.items);
+    const sanitizedItems = d.items.map((it) => ({
+      ...it,
+      name: sanitizeText(it.name, 80),
+      who: it.who.filter((id) => memberIds.has(id)),
+    }));
+    computed = itemShares(total, sanitizedItems);
   } else {
-    const list = Object.keys(d.parts).map((id) => ({ id, on: d.parts[id].on, val: d.parts[id].val }));
+    const list = Object.keys(d.parts)
+      .filter((id) => memberIds.has(id))
+      .map((id) => ({ id, on: d.parts[id].on, val: d.parts[id].val }));
     computed = computeShares(total, d.mode, list);
   }
   if (computed.error || !computed.shares) {
     patchDraft({ error: computed.error || 'Check the split.', bad: 'shares', tries: d.tries + 1 });
+    return false;
+  }
+
+  // Reconcile invariant: sum of shares must strictly equal total paise
+  const shareSum = Object.values(computed.shares).reduce((a, b) => a + b, 0);
+  if (shareSum !== total) {
+    patchDraft({ error: 'The split does not match the bill total. Please review.', bad: 'shares', tries: d.tries + 1 });
     return false;
   }
 
@@ -677,8 +1264,8 @@ export function saveExpenseDraft(): boolean {
       (e) =>
         !e.cancelled &&
         e.amount === total &&
-        e.date === d.date &&
-        e.desc.trim().toLowerCase() === d.desc.trim().toLowerCase()
+        e.date === safeDate &&
+        e.desc.trim().toLowerCase() === cleanDesc.toLowerCase()
     );
     if (dup) {
       patchDraft({ dupOk: true, error: 'This looks identical to another expense on the same day. Press Save again to add it anyway.' });
@@ -686,22 +1273,22 @@ export function saveExpenseDraft(): boolean {
     }
   }
 
-  const now = Date.now();
+  lastExpenseSubmitAt = now;
   const me = meOf(g);
   const weights: Record<string, number> | null =
     d.mode === 'shares'
       ? Object.fromEntries(
           Object.keys(d.parts)
-            .filter((id) => d.parts[id].on)
-            .map((id) => [id, parseFloat(d.parts[id].val) || 0])
+            .filter((id) => memberIds.has(id) && d.parts[id].on)
+            .map((id) => [id, Math.max(0, Number(d.parts[id].val) || 0)])
         )
       : null;
   const pcts: Record<string, number> | null =
     d.mode === 'percent'
       ? Object.fromEntries(
           Object.keys(d.parts)
-            .filter((id) => d.parts[id].on)
-            .map((id) => [id, parseFloat(d.parts[id].val) || 0])
+            .filter((id) => memberIds.has(id) && d.parts[id].on)
+            .map((id) => [id, Math.max(0, Number(d.parts[id].val) || 0)])
         )
       : null;
 
@@ -718,10 +1305,10 @@ export function saveExpenseDraft(): boolean {
             const became = computed.shares![id] || 0;
             if (was !== became) changes.push({ m: id, at: now, by: me, was, became });
           });
-          exp.desc = d.desc.trim();
+          exp.desc = cleanDesc;
           exp.amount = total;
           exp.paidBy = d.paidBy;
-          exp.date = d.date;
+          exp.date = safeDate;
           exp.mode = d.mode;
           exp.shares = computed.shares!;
           exp.weights = weights;
@@ -734,7 +1321,7 @@ export function saveExpenseDraft(): boolean {
       } else {
         grp.expenses.push({
           id: uid(),
-          desc: d.desc.trim(),
+          desc: cleanDesc,
           amount: total,
           paidBy: d.paidBy,
           by: me,
@@ -743,12 +1330,12 @@ export function saveExpenseDraft(): boolean {
           weights,
           pcts,
           at: now,
-          date: d.date,
+          date: safeDate,
           history: [{ at: now, by: me, what: 'added' }],
         });
       }
     },
-    { undoMsg: d.id ? `Updated “${d.desc.trim()}”.` : `Added “${d.desc.trim()}” (${fmt(total)}).`, touchedGroupId: g.id }
+    { undoMsg: d.id ? `Updated “${cleanDesc}”.` : `Added “${cleanDesc}” (${fmt(total)}).`, touchedGroupId: g.id }
   );
 
   state = {
@@ -766,7 +1353,7 @@ export function cancelExpense(groupId: string, expenseId: string) {
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       const e = g?.expenses.find((x) => x.id === expenseId);
-      if (!g || !e) return;
+      if (!g || !e || e.cancelled) return;
       e.cancelled = true;
       e.cancelledAt = Date.now();
       e.cancelledBy = meOf(g);
@@ -793,7 +1380,7 @@ export function toggleDisputeExpense(groupId: string, expenseId: string, flag: b
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       const e = g?.expenses.find((x) => x.id === expenseId);
-      if (!g || !e) return;
+      if (!g || !e || e.cancelled) return;
       const me = meOf(g);
       e.disputed = e.disputed || {};
       if (flag && e.shares[me]) {
@@ -810,19 +1397,45 @@ export function toggleDisputeExpense(groupId: string, expenseId: string, flag: b
 }
 
 export function markPaid(groupId: string, otherId: string, amountPaise: number, note = '') {
-  if (!amountPaise) return;
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) {
+    setFlash('Enter a valid payment amount above zero.');
+    return;
+  }
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  if (!gCheck) return;
+  const me = meOf(gCheck);
+  if (me === otherId || !gCheck.members.some((m) => m.id === otherId)) {
+    setFlash('Choose a valid group member to record a payment to.');
+    return;
+  }
+  const now = Date.now();
+  const dedupKey = `pay:${groupId}:${me}:${otherId}:${amountPaise}`;
+  if (dedupKey === lastSettlementSubmitKey && now - lastSettlementSubmitAt < 2000) return;
+
+  const hasDuplicateClaim = gCheck.settlements.some(
+    (s) => s.status === 'claimed' && s.from === me && s.to === otherId && s.amount === amountPaise
+  );
+  if (hasDuplicateClaim) {
+    setFlash('You already have an identical payment waiting for confirmation.');
+    return;
+  }
+
+  lastSettlementSubmitKey = dedupKey;
+  lastSettlementSubmitAt = now;
+  const cleanNote = sanitizeText(note, 240);
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       if (!g) return;
       const s: Settlement = {
         id: uid(),
-        from: meOf(g),
+        from: me,
         to: otherId,
         amount: amountPaise,
         status: 'claimed',
-        at: Date.now(),
-        note,
+        at: now,
+        note: cleanNote,
       };
       g.settlements.push(s);
     },
@@ -831,18 +1444,33 @@ export function markPaid(groupId: string, otherId: string, amountPaise: number, 
 }
 
 export function recordReceived(groupId: string, otherId: string, amountPaise: number) {
-  if (!amountPaise) return;
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) {
+    setFlash('Enter a valid amount above zero.');
+    return;
+  }
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  if (!gCheck) return;
+  const me = meOf(gCheck);
+  if (me === otherId || !gCheck.members.some((m) => m.id === otherId)) {
+    setFlash('Choose a valid group member.');
+    return;
+  }
+  const now = Date.now();
+  const dedupKey = `recv:${groupId}:${otherId}:${me}:${amountPaise}`;
+  if (dedupKey === lastSettlementSubmitKey && now - lastSettlementSubmitAt < 2000) return;
+  lastSettlementSubmitKey = dedupKey;
+  lastSettlementSubmitAt = now;
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       if (!g) return;
-      const ps = pairs(g, meOf(g));
+      const ps = pairs(g, me);
       const p = ps.find((x) => x.other === otherId);
-      const now = Date.now();
       const s: Settlement = {
         id: uid(),
         from: otherId,
-        to: meOf(g),
+        to: me,
         amount: amountPaise,
         status: 'confirmed',
         at: now,
@@ -857,12 +1485,22 @@ export function recordReceived(groupId: string, otherId: string, amountPaise: nu
 }
 
 export function confirmSettlement(groupId: string, settlementId: string) {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  const sCheck = gCheck?.settlements.find((x) => x.id === settlementId);
+  if (!gCheck || !sCheck) return;
+  const me = meOf(gCheck);
+  if (sCheck.to !== me) {
+    setFlash('Only the person receiving the money can confirm this payment.');
+    return;
+  }
+  if (sCheck.status !== 'claimed') return;
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       const s = g?.settlements.find((x) => x.id === settlementId);
-      if (!g || !s) return;
-      const p = pairs(g, meOf(g)).find((x) => x.other === s.from);
+      if (!g || !s || s.to !== me || s.status !== 'claimed') return;
+      const p = pairs(g, me).find((x) => x.other === s.from);
       s.status = 'confirmed';
       s.confirmedAt = Date.now();
       s.ageDays = p?.days ?? 0;
@@ -873,62 +1511,122 @@ export function confirmSettlement(groupId: string, settlementId: string) {
 }
 
 export function rejectSettlement(groupId: string, settlementId: string, note = '') {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  const sCheck = gCheck?.settlements.find((x) => x.id === settlementId);
+  if (!gCheck || !sCheck) return;
+  const me = meOf(gCheck);
+  if (sCheck.to !== me) {
+    setFlash('Only the recipient can mark this payment as not received.');
+    return;
+  }
+  if (sCheck.status !== 'claimed') return;
+  const cleanNote = sanitizeText(note, 240);
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       const s = g?.settlements.find((x) => x.id === settlementId);
-      if (!g || !s) return;
+      if (!g || !s || s.to !== me || s.status !== 'claimed') return;
       s.status = 'rejected';
       s.rejectedAt = Date.now();
-      s.note = note.trim();
+      s.note = cleanNote;
     },
     { undoMsg: 'Marked as not received.', touchedGroupId: groupId }
   );
 }
 
 export function withdrawSettlement(groupId: string, settlementId: string) {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  const sCheck = gCheck?.settlements.find((x) => x.id === settlementId);
+  if (!gCheck || !sCheck) return;
+  const me = meOf(gCheck);
+  if (sCheck.from !== me) {
+    setFlash('Only the person who marked this payment can withdraw it.');
+    return;
+  }
+  if (sCheck.status !== 'claimed') return;
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       if (!g) return;
-      g.settlements = g.settlements.filter((s) => s.id !== settlementId);
+      g.settlements = g.settlements.filter((s) => !(s.id === settlementId && s.from === me && s.status === 'claimed'));
     },
     { undoMsg: 'Payment claim withdrawn.', touchedGroupId: groupId }
   );
 }
 
 export function undoConfirmation(groupId: string, settlementId: string) {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  const sCheck = gCheck?.settlements.find((x) => x.id === settlementId);
+  if (!gCheck || !sCheck) return;
+  const me = meOf(gCheck);
+  if (sCheck.to !== me || sCheck.status !== 'confirmed') return;
+  if (!sCheck.confirmedAt || Date.now() - sCheck.confirmedAt > 3600000) {
+    setFlash('Confirmations can only be undone within 1 hour.');
+    return;
+  }
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       const s = g?.settlements.find((x) => x.id === settlementId);
-      if (!g || !s) return;
+      if (!g || !s || s.to !== me || s.status !== 'confirmed') return;
+      const now = Date.now();
       s.status = 'rejected';
-      s.undoneAt = Date.now();
-      s.rejectedAt = Date.now();
+      s.undoneAt = now;
+      s.rejectedAt = now;
       s.note = 'Confirmed by mistake';
     },
     { undoMsg: 'Confirmation undone.', touchedGroupId: groupId }
   );
 }
 
-export function createGroup(name: string, friends: Array<{ name: string; phone?: string }>): Group {
+export function createGroup(name: string, friends: Array<{ name: string; phone?: string }>): Group | null {
+  const cleanName = sanitizeText(name, 80);
+  if (!cleanName) {
+    setFlash('Give your group a name.');
+    return null;
+  }
   const now = Date.now();
   const used = new Set([state.data.profile.avatar.k]);
   const nextAvatar = () => {
     for (let i = 0; i < AVATARS.count; i++) {
-      const k = Math.floor(Math.random() * AVATARS.count);
+      const k = secureRandomInt(AVATARS.count);
       if (!used.has(k)) {
         used.add(k);
         return { k };
       }
     }
-    return { k: Math.floor(Math.random() * AVATARS.count) };
+    return { k: secureRandomInt(AVATARS.count) };
   };
+
+  const members: Member[] = [
+    {
+      id: 'me',
+      name: sanitizeText(state.data.profile.name, 80) || 'You',
+      upi: state.data.profile.upi || '',
+      phone: state.data.profile.phone || '',
+      avatar: state.data.profile.avatar,
+      uid: state.userId || 'me',
+      joinedAt: now,
+    },
+    ...friends
+      .map((f) => ({ name: sanitizeText(f.name, 80), phone: sanitizeText(f.phone, 24) }))
+      .filter((f) => f.name)
+      .slice(0, 30)
+      .map((f) => ({
+        id: uid(),
+        name: f.name,
+        upi: '',
+        phone: f.phone,
+        avatar: nextAvatar(),
+      })),
+  ];
 
   const g: Group = {
     id: uid(),
-    name: name.trim(),
+    name: cleanName,
     me: 'me',
     code: genCode(),
     invite: true,
@@ -936,24 +1634,7 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
     owner: state.userId || 'me',
     createdAt: now,
     updatedAt: now,
-    members: [
-      {
-        id: 'me',
-        name: state.data.profile.name || 'You',
-        upi: state.data.profile.upi || '',
-        phone: state.data.profile.phone || '',
-        avatar: state.data.profile.avatar,
-        uid: state.userId || 'me',
-        joinedAt: now,
-      },
-      ...friends.map((f) => ({
-        id: uid(),
-        name: f.name.trim(),
-        upi: '',
-        phone: (f.phone || '').trim(),
-        avatar: nextAvatar(),
-      })),
-    ],
+    members,
     expenses: [],
     settlements: [],
     reminders: [],
@@ -962,17 +1643,55 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
   updateData((d) => {
     d.groups.unshift(g);
   });
+
+  if (supabase && state.userId) {
+    void supabase
+      .rpc('create_group', {
+        p_id: g.id,
+        p_name: g.name,
+        p_members: g.members.map((m) => ({
+          id: m.id,
+          name: m.name,
+          upi: m.upi,
+          phone: m.phone,
+          avatar: m.avatar,
+        })),
+      })
+      .then(({ data: serverCode, error }) => {
+        if (error) {
+          state = {
+            ...state,
+            syncState: 'error',
+            syncError: 'Could not save the new group to the server.',
+          };
+          setFlash('Could not save the new group to the server. Please retry.');
+          return;
+        }
+        if (typeof serverCode === 'string' && serverCode) {
+          updateData((d) => {
+            const grp = d.groups.find((x) => x.id === g.id);
+            if (grp) grp.code = serverCode;
+          });
+        }
+        const saved = state.data.groups.find((x) => x.id === g.id);
+        if (saved) lastSyncedGroups[g.id] = clone(saved);
+        state = { ...state, syncState: 'saved', syncError: '' };
+        emit();
+      });
+  }
+
   setFlash(`Created “${g.name}”.`);
   openGroup(g.id);
   return g;
 }
 
 export function renameGroup(groupId: string, name: string) {
-  if (!name.trim()) return;
+  const cleanName = sanitizeText(name, 80);
+  if (!cleanName) return;
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
-      if (g) g.name = name.trim();
+      if (g) g.name = cleanName;
     },
     { touchedGroupId: groupId }
   );
@@ -980,8 +1699,18 @@ export function renameGroup(groupId: string, name: string) {
 }
 
 export function addMember(groupId: string, name: string, phone = '', upi = ''): string {
-  const err = checkUpi(upi);
+  const cleanName = sanitizeText(name, 80);
+  if (!cleanName) return 'Enter your friend’s name.';
+  const cleanUpi = sanitizeText(upi, 80);
+  const err = checkUpi(cleanUpi);
   if (err) return err;
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  if (!gCheck) return 'Group not found.';
+  if (gCheck.members.length >= 50) return 'Groups can have up to 50 people.';
+  if (gCheck.members.some((m) => !m.inactive && m.name.trim().toLowerCase() === cleanName.toLowerCase())) {
+    return `${cleanName} is already in this group. Add a last initial to tell them apart.`;
+  }
+
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
@@ -991,15 +1720,15 @@ export function addMember(groupId: string, name: string, phone = '', upi = ''): 
       while (used.has(k) && k < AVATARS.count) k++;
       g.members.push({
         id: uid(),
-        name: name.trim(),
-        phone: phone.trim(),
-        upi: upi.trim(),
+        name: cleanName,
+        phone: sanitizeText(phone, 24),
+        upi: cleanUpi,
         avatar: { k: k % AVATARS.count },
       });
     },
     { touchedGroupId: groupId }
   );
-  setFlash(`Added ${name.trim()}.`);
+  setFlash(`Added ${cleanName}.`);
   return '';
 }
 
@@ -1008,21 +1737,30 @@ export function updateMember(groupId: string, memberId: string, patch: Partial<M
     const err = checkUpi(patch.upi);
     if (err) return err;
   }
+  if (patch.name !== undefined && !sanitizeText(patch.name, 80)) {
+    return 'Name cannot be empty.';
+  }
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
       const m = g?.members.find((x) => x.id === memberId);
       if (!g || !m) return;
-      if (patch.name !== undefined && patch.name.trim() && patch.name.trim() !== m.name) {
-        g.log = [...(g.log || []), { at: Date.now(), by: meOf(g), what: 'name', m: m.id, was: m.name, became: patch.name.trim() }];
-        m.name = patch.name.trim();
+      if (patch.name !== undefined) {
+        const cleanName = sanitizeText(patch.name, 80);
+        if (cleanName && cleanName !== m.name) {
+          g.log = [...(g.log || []), { at: Date.now(), by: meOf(g), what: 'name', m: m.id, was: m.name, became: cleanName }];
+          m.name = cleanName;
+        }
       }
-      if (patch.upi !== undefined && patch.upi.trim() !== (m.upi || '')) {
-        g.log = [...(g.log || []), { at: Date.now(), by: meOf(g), what: 'upi', m: m.id, was: m.upi || '', became: patch.upi.trim() }];
-        m.upi = patch.upi.trim();
-        m.upiBy = meOf(g);
+      if (patch.upi !== undefined) {
+        const cleanUpi = sanitizeText(patch.upi, 80);
+        if (cleanUpi !== (m.upi || '')) {
+          g.log = [...(g.log || []), { at: Date.now(), by: meOf(g), what: 'upi', m: m.id, was: m.upi || '', became: cleanUpi }];
+          m.upi = cleanUpi;
+          m.upiBy = meOf(g);
+        }
       }
-      if (patch.phone !== undefined) m.phone = patch.phone.trim();
+      if (patch.phone !== undefined) m.phone = sanitizeText(patch.phone, 24);
       if (patch.avatar !== undefined) m.avatar = patch.avatar;
       if (patch.inactive !== undefined) m.inactive = patch.inactive;
     },
@@ -1032,7 +1770,23 @@ export function updateMember(groupId: string, memberId: string, patch: Partial<M
   return '';
 }
 
-export function removeMember(groupId: string, memberId: string) {
+export function removeMember(groupId: string, memberId: string): string {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  if (!gCheck) return 'Group not found.';
+  if (memberId === meOf(gCheck)) {
+    const msg = 'You cannot remove yourself from the group here.';
+    setFlash(msg);
+    return msg;
+  }
+  const hasExpenses = gCheck.expenses.some(
+    (e) => e.paidBy === memberId || Boolean(e.shares[memberId]) || Boolean(e.disputed?.[memberId])
+  );
+  const hasSettlements = gCheck.settlements.some((s) => s.from === memberId || s.to === memberId);
+  if (hasExpenses || hasSettlements) {
+    const msg = 'This person is part of existing expenses or payments. Mark them as “Has left the group” instead so balances stay accurate.';
+    setFlash(msg);
+    return msg;
+  }
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
@@ -1041,9 +1795,41 @@ export function removeMember(groupId: string, memberId: string) {
     },
     { undoMsg: 'Person removed.', touchedGroupId: groupId }
   );
+  return '';
 }
 
 export function toggleInvite(groupId: string, on: boolean) {
+  if (supabase && state.userId) {
+    const gCheck = state.data.groups.find((x) => x.id === groupId);
+    if (!gCheck) return;
+    if (gCheck.owner && gCheck.owner !== state.userId) {
+      setFlash('Only the group owner can manage invite links.');
+      return;
+    }
+    void supabase
+      .rpc('new_invite', {
+        p_group_id: groupId,
+        p_enable: on,
+        p_rotate: false,
+        p_days: 30,
+      })
+      .then(({ data, error }) => {
+        if (error || !data) {
+          setFlash('Could not update the invite link right now.');
+          return;
+        }
+        const res = data as { code?: string; invite?: boolean; inviteUntil?: number };
+        updateData((d) => {
+          const g = d.groups.find((x) => x.id === groupId);
+          if (!g) return;
+          if (res.code) g.code = res.code;
+          g.invite = Boolean(res.invite);
+          if (typeof res.inviteUntil === 'number') g.inviteUntil = res.inviteUntil;
+        });
+        setFlash(on ? 'Invite link is on.' : 'Invite link paused.');
+      });
+    return;
+  }
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
@@ -1058,6 +1844,37 @@ export function toggleInvite(groupId: string, on: boolean) {
 }
 
 export function regenerateInvite(groupId: string) {
+  if (supabase && state.userId) {
+    const gCheck = state.data.groups.find((x) => x.id === groupId);
+    if (!gCheck) return;
+    if (gCheck.owner && gCheck.owner !== state.userId) {
+      setFlash('Only the group owner can manage invite links.');
+      return;
+    }
+    void supabase
+      .rpc('new_invite', {
+        p_group_id: groupId,
+        p_enable: true,
+        p_rotate: true,
+        p_days: 30,
+      })
+      .then(({ data, error }) => {
+        if (error || !data) {
+          setFlash('Could not make a new invite code right now.');
+          return;
+        }
+        const res = data as { code?: string; invite?: boolean; inviteUntil?: number };
+        updateData((d) => {
+          const g = d.groups.find((x) => x.id === groupId);
+          if (!g) return;
+          if (res.code) g.code = res.code;
+          g.invite = true;
+          if (typeof res.inviteUntil === 'number') g.inviteUntil = res.inviteUntil;
+        });
+        setFlash('Made a new invite code.');
+      });
+    return;
+  }
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
@@ -1072,12 +1889,33 @@ export function regenerateInvite(groupId: string) {
 }
 
 export function deleteGroup(groupId: string) {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  if (!gCheck) return;
+  if (supabase && state.userId && gCheck.owner && gCheck.owner !== state.userId) {
+    setFlash('Only the group owner can delete this group.');
+    return;
+  }
   updateData(
     (d) => {
       d.groups = d.groups.filter((g) => g.id !== groupId);
     },
-    { undoMsg: 'Group deleted.' }
+    { undoMsg: supabase ? undefined : 'Group deleted.' }
   );
+  if (supabase && state.userId) {
+    void supabase.rpc('delete_group', { p_group_id: groupId }).then(({ error }) => {
+      if (error) {
+        setFlash('Could not delete this group from the server.');
+        void hydrateSupabaseUser({
+          id: state.userId!,
+          email: state.userEmail,
+          is_anonymous: state.isAnonymous,
+        });
+      } else {
+        delete lastSyncedGroups[groupId];
+        setFlash('Group deleted.');
+      }
+    });
+  }
   navTo('groups');
 }
 
@@ -1086,17 +1924,28 @@ export function updateProfile(patch: Partial<DataState['profile']>): string {
     const err = checkUpi(patch.upi);
     if (err) return err;
   }
+  const cleanPatch = { ...patch };
+  if (cleanPatch.name !== undefined) {
+    cleanPatch.name = sanitizeText(cleanPatch.name, 80);
+  }
+  if (cleanPatch.upi !== undefined) {
+    cleanPatch.upi = sanitizeText(cleanPatch.upi, 80);
+  }
+  if (cleanPatch.phone !== undefined) {
+    cleanPatch.phone = sanitizeText(cleanPatch.phone, 24);
+  }
   updateData((d) => {
-    d.profile = { ...d.profile, ...patch };
+    d.profile = { ...d.profile, ...cleanPatch };
     d.groups.forEach((g) => {
       const me = g.members.find((m) => m.id === meOf(g));
       if (!me) return;
-      if (patch.name) me.name = patch.name;
-      if (patch.upi !== undefined) me.upi = patch.upi;
-      if (patch.phone !== undefined) me.phone = patch.phone;
-      if (patch.avatar) me.avatar = patch.avatar;
+      if (cleanPatch.name) me.name = cleanPatch.name;
+      if (cleanPatch.upi !== undefined) me.upi = cleanPatch.upi;
+      if (cleanPatch.phone !== undefined) me.phone = cleanPatch.phone;
+      if (cleanPatch.avatar) me.avatar = cleanPatch.avatar;
     });
   });
+  void syncProfileToSupabase();
   setFlash('Profile saved.');
   return '';
 }
@@ -1105,28 +1954,38 @@ export function togglePref(type: string, val: boolean) {
   updateData((d) => {
     d.profile.prefs = setPref(d.profile.prefs, type, val);
   });
+  void syncProfileToSupabase();
 }
 
 export function answerPlus(plan: string) {
+  const cleanPlan = sanitizeText(plan, 60);
+  if (!cleanPlan) return;
   updateData((d) => {
-    d.profile.plusAnswer = plan;
+    d.profile.plusAnswer = cleanPlan;
     d.profile.plusAt = Date.now();
   });
   if (supabase && state.userId) {
-    void supabase.from('plus_answers').upsert({ user_id: state.userId, choice: plan, at: Date.now() });
+    void supabase
+      .from('plus_answers')
+      .upsert({ user_id: state.userId, choice: cleanPlan, at: Date.now() })
+      .then(({ error }) => {
+        if (error) setFlash('Could not save your preference to the server right now.');
+      });
   }
 }
 
 export function setDemoMode(on: boolean) {
+  if (!effectiveIsAdmin()) return;
   updateData((d) => {
     d.profile.demo = on;
   });
 }
 
 export function setActingAs(groupId: string, memberId: string) {
+  if (!state.data.profile.demo || isSupabaseConfigured) return;
   updateData((d) => {
     const g = d.groups.find((x) => x.id === groupId);
-    if (g) g.me = memberId;
+    if (g && g.members.some((m) => m.id === memberId)) g.me = memberId;
   });
 }
 
@@ -1134,9 +1993,14 @@ export function agreeToTerms() {
   updateData((d) => {
     d.profile.agreed = { version: TERMS_DATE, at: Date.now() };
   });
+  void syncProfileToSupabase();
 }
 
 export function resetSampleData() {
+  if (isSupabaseConfigured) {
+    setFlash('Sample data is only available in preview mode.');
+    return;
+  }
   const sample = createSampleData();
   undoSnapshot = null;
   state = {
@@ -1148,26 +2012,41 @@ export function resetSampleData() {
   emit(true);
 }
 
-export function eraseAllData() {
-  const fresh: DataState = {
-    profile: {
-      name: '',
-      upi: '',
-      phone: '',
-      tone: 'friendly',
-      onboarded: false,
-      createdAt: Date.now(),
-      prefs: {},
-      read: {},
-      avatar: { k: Math.floor(Math.random() * AVATARS.count) },
-    },
-    groups: [],
-  };
+export async function eraseAllData() {
+  if (supabase && state.userId) {
+    try {
+      const { error } = await supabase.rpc('erase_me');
+      if (error) throw error;
+      await supabase.auth.signOut().catch(() => {});
+    } catch {
+      setFlash('Could not erase account data from the server right now.');
+      return;
+    }
+  }
+  lastSyncedGroups = {};
+  undoSnapshot = null;
+  const fresh = createEmptyData();
+  if (!isSupabaseConfigured) {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
   state = {
     ...state,
     data: fresh,
     draft: null,
-    route: { ...initialRoute, step: 0, flash: 'Your data was erased from this browser.' },
+    requests: [],
+    userId: null,
+    userEmail: null,
+    isAdmin: false,
+    scoreboard: null,
+    route: {
+      ...initialRoute,
+      step: 0,
+      flash: supabase ? 'Your account data was erased and you were signed out.' : 'Your data was erased from this browser.',
+    },
   };
   emit(true);
 }
@@ -1197,26 +2076,55 @@ export async function generateReminder() {
   }
 
   setRoute({ remindBusy: true, remindError: '' });
-  try {
-    const res = await callEdgeAi({
-      kind: 'remind',
-      group: g.name,
-      to: p.name,
-      amount: fmt(Math.abs(p.net)),
-      days: p.days,
-      state: p.state,
-      tone: remindTone,
-      from: state.data.profile.name,
-      upi: state.data.profile.upi,
-    });
-    if (res?.text) {
-      setRoute({ remindDraft: res.text, remindAi: true, remindBusy: false, remindEdit: false });
+  if (state.aiAvailable) {
+    try {
+      const res = await generateAiReminder({
+        group: g.name,
+        to: p.name,
+        from: state.data.profile.name || 'Me',
+        amount: fmt(Math.abs(p.net)),
+        days: p.days,
+        state: p.state,
+        tone: remindTone,
+      });
+      if (res?.text) {
+        const upiSuffix = state.data.profile.upi ? ` You can send it to ${state.data.profile.upi}.` : '';
+        setRoute({
+          remindDraft: `${res.text}${upiSuffix}`,
+          remindAi: true,
+          remindBusy: false,
+          remindEdit: false,
+          remindError: '',
+        });
+        return;
+      }
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'AI reminder unavailable right now.';
+      const fallback = buildReminderFallback(
+        g,
+        p,
+        remindTone,
+        state.data.profile.name || 'Me',
+        state.data.profile.upi || ''
+      );
+      setRoute({
+        remindDraft: fallback,
+        remindAi: false,
+        remindBusy: false,
+        remindEdit: false,
+        remindError: `${msg} Showing built-in template instead.`,
+      });
       return;
     }
-  } catch {
-    // Graceful template fallback when Edge AI is off
   }
-  const fallback = buildReminderFallback(g, p, remindTone, state.data.profile.name || 'Me', state.data.profile.upi || '');
+
+  const fallback = buildReminderFallback(
+    g,
+    p,
+    remindTone,
+    state.data.profile.name || 'Me',
+    state.data.profile.upi || ''
+  );
   setRoute({ remindDraft: fallback, remindAi: false, remindBusy: false, remindEdit: false });
 }
 
@@ -1230,29 +2138,34 @@ export function logReminder(groupId: string, toId: string, tone: ToneKey, via: s
     },
     { touchedGroupId: groupId }
   );
-  setFlash(via === 'wa' ? 'Opened WhatsApp with your reminder.' : 'Reminder copied.');
+  setFlash(via === 'wa' ? 'Opened WhatsApp with your reminder. Remember to press send there.' : 'Reminder copied.');
 }
 
 export async function sendChatQuestion(question: string) {
-  const q = question.trim();
+  const q = sanitizeText(question, 500);
   if (!q) return;
   const history = [...state.route.chat, { role: 'me' as const, text: q }];
   setRoute({ chat: history, chatInput: '', chatBusy: true });
 
-  let reply = '';
-  try {
-    const res = await callEdgeAi({
-      kind: 'ask',
-      question: q,
-      summary: answerQuestionFallback('summary', state.data.groups, meOf),
-    });
-    if (res?.text) reply = res.text;
-  } catch {
-    // fallback below
+  if (state.aiAvailable) {
+    try {
+      const res = await askAi(q, answerQuestionFallback('summary', state.data.groups, meOf));
+      if (res?.text) {
+        setRoute({ chat: [...history, { role: 'bot' as const, text: res.text }], chatBusy: false });
+        return;
+      }
+    } catch {
+      // Clearly distinguish fallback below
+      const local = answerQuestionFallback(q, state.data.groups, meOf);
+      setRoute({
+        chat: [...history, { role: 'bot' as const, text: `${local}\n\n(Built-in summary — live AI could not be reached.)` }],
+        chatBusy: false,
+      });
+      return;
+    }
   }
-  if (!reply) {
-    reply = answerQuestionFallback(q, state.data.groups, meOf);
-  }
+
+  const reply = answerQuestionFallback(q, state.data.groups, meOf);
   setRoute({ chat: [...history, { role: 'bot' as const, text: reply }], chatBusy: false });
 }
 

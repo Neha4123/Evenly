@@ -1,8 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   changeDraftMode,
   closeSheet,
   patchDraft,
+  runAiParseExpense,
+  runAiScanBill,
   saveExpenseDraft,
   switchDraftGroup,
   useStore,
@@ -24,7 +26,8 @@ const MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
 ];
 
 export function ExpenseFormScreen() {
-  const { data, draft } = useStore();
+  const { data, draft, aiAvailable } = useStore();
+  const billInputRef = useRef<HTMLInputElement>(null);
   if (!draft) return null;
 
   const group = data.groups.find((g) => g.id === draft.groupId) || data.groups[0];
@@ -131,6 +134,58 @@ export function ExpenseFormScreen() {
           </svg>
         </button>
       </div>
+
+      {!draft.id ? (
+        <Card className="ai stack" style={{ gap: 10 }}>
+          <div className="line" style={{ alignItems: 'center' }}>
+            <span className="lab">Quick fill or scan a bill</span>
+            {!aiAvailable ? (
+              <span className="small muted">Server AI offline</span>
+            ) : null}
+          </div>
+          <div className="askrow">
+            <input
+              type="text"
+              value={draft.aiText}
+              placeholder="e.g. Dinner ₹1200 paid by Asha"
+              aria-label="Describe your expense"
+              onChange={(e) => patchDraft({ aiText: e.target.value, aiError: '' })}
+            />
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={draft.aiBusy || !aiAvailable}
+              onClick={() => void runAiParseExpense()}
+            >
+              {draft.aiBusy ? 'Reading…' : 'Fill'}
+            </button>
+          </div>
+          <div className="acts">
+            <input
+              ref={billInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void runAiScanBill(file);
+                e.currentTarget.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={draft.aiBusy || !aiAvailable}
+              onClick={() => billInputRef.current?.click()}
+            >
+              Scan bill photo
+            </button>
+            <span className="small muted">JPEG, PNG or WebP · review before saving</span>
+          </div>
+          {draft.aiNote ? <p className="small pos" role="status">{draft.aiNote}</p> : null}
+          {draft.aiError ? <FieldError message={draft.aiError} /> : null}
+        </Card>
+      ) : null}
 
       <Card className="total stack">
         <span className="lab">Total amount</span>

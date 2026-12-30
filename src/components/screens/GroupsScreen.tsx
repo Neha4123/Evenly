@@ -1,6 +1,13 @@
-import React, { useState } from 'react';
-import { createGroup, meOf, setRoute, useStore } from '../../store/evenlyStore';
-import { normalizeCode } from '../../utils/format';
+import React, { useEffect, useState } from 'react';
+import {
+  createGroup,
+  lookupInviteCode,
+  meOf,
+  requestToJoinGroup,
+  setRoute,
+  useStore,
+} from '../../store/evenlyStore';
+import { formatCode, normalizeCode } from '../../utils/format';
 import { ledger } from '../../utils/ledger';
 import {
   Card,
@@ -13,12 +20,22 @@ import {
 } from '../ui/Shared';
 
 export function GroupsScreen() {
-  const { data, requests } = useStore();
+  const { data, requests, route } = useStore();
   const [name, setName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
   const [error, setError] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(route.joinCode ? formatCode(route.joinCode) : '');
   const [joinMsg, setJoinMsg] = useState('');
+  const [joinErr, setJoinErr] = useState('');
+  const [foundGroup, setFoundGroup] = useState<{ code: string; name: string; memberCount?: number } | null>(null);
+  const [joinBusy, setJoinBusy] = useState(false);
+
+  useEffect(() => {
+    if (route.joinCode) {
+      setJoinCode(formatCode(route.joinCode));
+      void handleLookup(route.joinCode);
+    }
+  }, [route.joinCode]);
 
   const netOf = (g: (typeof data.groups)[0]) => {
     const led = ledger(g);
@@ -38,19 +55,29 @@ export function GroupsScreen() {
     setFriends([]);
   };
 
+  const handleLookup = async (raw: string) => {
+    const code = normalizeCode(raw);
+    setJoinMsg('');
+    setJoinErr('');
+    setFoundGroup(null);
+    setJoinBusy(true);
+    try {
+      const res = await lookupInviteCode(code);
+      if (res.alreadyIn) {
+        setJoinMsg(`You’re already in “${res.name}”.`);
+      } else if (res.error) {
+        setJoinErr(res.error);
+      } else if (res.name) {
+        setFoundGroup({ code, name: res.name, memberCount: res.memberCount });
+      }
+    } finally {
+      setJoinBusy(false);
+    }
+  };
+
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
-    const code = normalizeCode(joinCode);
-    if (code.length < 6) {
-      setJoinMsg('Enter the 8-character invite code your friend shared.');
-      return;
-    }
-    const found = data.groups.find((g) => normalizeCode(g.code) === code);
-    if (found) {
-      setJoinMsg(`You’re already in “${found.name}”.`);
-    } else {
-      setJoinMsg('In live Supabase mode this looks up and joins your friend’s shared group.');
-    }
+    void handleLookup(joinCode);
   };
 
   return (
@@ -81,6 +108,7 @@ export function GroupsScreen() {
               type="text"
               value={name}
               placeholder="e.g. Weekend trek, Flat 4B"
+              maxLength={80}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
@@ -101,13 +129,41 @@ export function GroupsScreen() {
             value={joinCode}
             placeholder="XXXX-XXXX"
             aria-label="Invite code"
+            maxLength={12}
             onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
           />
-          <button type="submit" className="btn">
-            Find
+          <button type="submit" className="btn" disabled={joinBusy}>
+            {joinBusy ? 'Checking…' : 'Find'}
           </button>
         </form>
         {joinMsg ? <p className="small muted">{joinMsg}</p> : null}
+        {joinErr ? <FieldError message={joinErr} /> : null}
+        {foundGroup ? (
+          <div className="panel stack" style={{ gap: 8 }}>
+            <p className="small">
+              Found <strong>{foundGroup.name}</strong>
+              {foundGroup.memberCount ? ` · ${foundGroup.memberCount} members` : ''}.
+            </p>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={joinBusy}
+              onClick={async () => {
+                setJoinBusy(true);
+                const err = await requestToJoinGroup(foundGroup.code);
+                setJoinBusy(false);
+                if (err) setJoinErr(err);
+                else {
+                  setFoundGroup(null);
+                  setJoinCode('');
+                  setJoinMsg('Request sent! The group owner will review it.');
+                }
+              }}
+            >
+              Ask to join
+            </button>
+          </div>
+        ) : null}
       </Card>
     </div>
   );

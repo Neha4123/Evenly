@@ -993,25 +993,33 @@ export function BalanceRow({
       ) : null}
 
       <div className="acts">
-        {pair.net < 0 ? (
-          <>
-            {other.upi ? (
-              <a
-                className="btn sm"
-                href={upiUrl(other.upi, other.name, Math.abs(pair.net), `Evenly - ${group.name}`)}
+        {pair.net < 0 ? (() => {
+          const safeUpiHref = other.upi
+            ? upiUrl(other.upi, other.name, Math.abs(pair.net), `Evenly - ${group.name}`)
+            : '';
+          return (
+            <>
+              {safeUpiHref ? (
+                <a
+                  className="btn sm"
+                  href={safeUpiHref}
+                >
+                  Pay via UPI
+                </a>
+              ) : null}
+              {other.upi && !safeUpiHref ? (
+                <CopyButton text={other.upi} label="Copy UPI ID" className="btn ghost sm" />
+              ) : null}
+              <button
+                type="button"
+                className={safeUpiHref ? 'btn ghost sm' : 'btn sm'}
+                onClick={() => setPanel(panel === 'pay' ? null : 'pay')}
               >
-                Pay via UPI
-              </a>
-            ) : null}
-            <button
-              type="button"
-              className={other.upi ? 'btn ghost sm' : 'btn sm'}
-              onClick={() => setPanel(panel === 'pay' ? null : 'pay')}
-            >
-              Mark as paid
-            </button>
-          </>
-        ) : pair.net > 0 ? (
+                Mark as paid
+              </button>
+            </>
+          );
+        })() : pair.net > 0 ? (
           <>
             <button
               type="button"
@@ -1042,6 +1050,15 @@ export function BalanceRow({
 
       {panel === 'pay' ? (
         <div className="panel">
+          {other.upi ? (
+            <div className="line small">
+              <span className="muted">Pay to UPI: <strong>{other.upi}</strong></span>
+              <CopyButton text={other.upi} label="Copy UPI" />
+            </div>
+          ) : null}
+          <p className="small muted">
+            Evenly never holds or transfers money. Pay outside Evenly first, then mark it paid so {other.name} can confirm.
+          </p>
           <div className="field">
             <label>How much did you pay {other.name}? (₹)</label>
             <input

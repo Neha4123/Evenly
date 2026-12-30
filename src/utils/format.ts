@@ -1,11 +1,56 @@
 import { PREF_FIXED, PREF_GROUPS, PREF_LABELS } from './constants';
 
+export function secureRandomInt(max: number): number {
+  if (!Number.isInteger(max) || max <= 0) return 0;
+  const cryptoObj = globalThis.crypto;
+  if (!cryptoObj || typeof cryptoObj.getRandomValues !== 'function') {
+    throw new Error('Secure random generator is unavailable in this environment.');
+  }
+  const limit = Math.floor(0xffffffff / max) * max;
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    cryptoObj.getRandomValues(buf);
+    val = buf[0];
+  } while (val >= limit);
+  return val % max;
+}
+
 export function uid(): string {
-  return Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    cryptoObj.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return hex + Date.now().toString(36);
+  }
+  throw new Error('Secure random generator is unavailable in this environment.');
 }
 
 export function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v));
+}
+
+export function sanitizeText(raw: unknown, maxLen = 200): string {
+  return String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function isValidEmail(raw: string): boolean {
+  const v = String(raw || '').trim();
+  if (!v || v.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+}
+
+export function isValidIsoDate(raw?: string): boolean {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [y, m, d] = raw.split('-').map(Number);
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
 export function fmtDate(ts: number): string {
@@ -91,12 +136,20 @@ export function waPhone(raw?: string): string {
 }
 
 export function waUrl(phone: string, text: string): string {
-  return `https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(text)}`;
+  const cleaned = waPhone(phone);
+  if (!cleaned) return '';
+  const safeText = String(text || '').slice(0, 1500);
+  return `https://wa.me/${cleaned}?text=${encodeURIComponent(safeText)}`;
 }
 
 export function upiUrl(upi: string, name: string, amountPaise: number, note: string): string {
-  const amt = (Math.max(0, amountPaise) / 100).toFixed(2).replace(/\.00$/, '');
-  return `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(name)}&am=${amt}&cu=INR&tn=${encodeURIComponent(note)}`;
+  const cleanUpi = String(upi || '').trim();
+  if (!cleanUpi || checkUpi(cleanUpi)) return '';
+  if (!Number.isFinite(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) return '';
+  const amt = (Math.round(amountPaise) / 100).toFixed(2).replace(/\.00$/, '');
+  const safeName = sanitizeText(name, 80) || 'Friend';
+  const safeNote = sanitizeText(note, 80) || 'Evenly settlement';
+  return `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(safeName)}&am=${amt}&cu=INR&tn=${encodeURIComponent(safeNote)}`;
 }
 
 export function checkUpi(raw?: string): string {
@@ -156,6 +209,6 @@ export function greeting(): string {
 export function genCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
-  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 8; i++) out += chars[secureRandomInt(chars.length)];
   return out;
 }

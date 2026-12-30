@@ -13,7 +13,7 @@ import { SPARK_PATH } from '../../utils/constants';
 import { fmtDateLong, greeting } from '../../utils/format';
 import { fmt, ledger, live, pairs } from '../../utils/ledger';
 import { Avatar } from '../ui/Avatar';
-import { Counter, DotGrid } from '../ui/MotionBits';
+import { Counter, DotGrid, SpotlightCard } from '../ui/MotionBits';
 import {
   Card,
   ExpenseList,
@@ -213,8 +213,8 @@ export function HomeScreen() {
           </div>
         </div>
 
-        <button
-          type="button"
+        <SpotlightCard
+          as="button"
           className="card tile"
           onClick={() => {
             setRoute({ settleFilter: 'pending', settleGroup: 'all' });
@@ -224,10 +224,10 @@ export function HomeScreen() {
           <span className="eyebrow">Pending</span>
           <div className="v num">{summary.pendingCount}</div>
           <span className="small muted">open balances</span>
-        </button>
+        </SpotlightCard>
 
-        <button
-          type="button"
+        <SpotlightCard
+          as="button"
           className="card tile"
           onClick={() => {
             setRoute({ settleFilter: 'completed', settleGroup: 'all' });
@@ -237,7 +237,7 @@ export function HomeScreen() {
           <span className="eyebrow">Completed</span>
           <div className="v num">{summary.completedCount}</div>
           <span className="small muted">confirmed</span>
-        </button>
+        </SpotlightCard>
 
         <div className="span2">
           <PlusCard />
