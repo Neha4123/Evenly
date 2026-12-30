@@ -1,68 +1,96 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { createSampleData } from '../data/sampleData.ts';
 import {
-  computePlusConversion,
-  FREE_FEATURES,
-  isPlusEventType,
+  buildPersonalizedReminder,
+  calculateItemWiseBreakdown,
+  COMPARISON_ROWS,
+  computeSmartInsights,
+  createSampleReceipt,
   isPlusPlan,
-  normalizePlusAnalytics,
-  PLUS_FEATURES,
+  isReminderTone,
   PLUS_PLANS,
+  YEARLY_SAVINGS_RS,
 } from './plus.ts';
 
-describe('Evenly Plus plans & waitlist analytics', () => {
-  it('defines proposed pricing and required Free/Plus feature lists', () => {
-    assert.equal(PLUS_PLANS.monthly.priceDisplay, '₹99');
-    assert.equal(PLUS_PLANS.yearly.priceDisplay, '₹799');
-    assert.equal(PLUS_PLANS.yearly.savingsPct, 33);
-    assert.equal(FREE_FEATURES.length, 5);
-    assert.equal(PLUS_FEATURES.length, 6);
-  });
-
-  it('validates allowed plans and event types strictly', () => {
+describe('Evenly Plus prototype logic', () => {
+  it('calculates exact proposed pricing and ₹389 yearly savings', () => {
+    assert.equal(PLUS_PLANS.monthly.priceRs, 99);
+    assert.equal(PLUS_PLANS.yearly.priceRs, 799);
+    assert.equal(YEARLY_SAVINGS_RS, 389);
+    assert.equal(PLUS_PLANS.yearly.savingsRs, 389);
+    assert.equal(COMPARISON_ROWS.length, 11);
+    assert.equal(COMPARISON_ROWS.filter((r) => r.free).length, 7);
+    assert.equal(COMPARISON_ROWS.filter((r) => r.plus).length, 11);
     assert.equal(isPlusPlan('monthly'), true);
     assert.equal(isPlusPlan('yearly'), true);
     assert.equal(isPlusPlan('lifetime'), false);
-    assert.equal(isPlusPlan('__proto__'), false);
-    assert.equal(isPlusPlan(''), false);
-
-    assert.equal(isPlusEventType('page_visit'), true);
-    assert.equal(isPlusEventType('plan_select_monthly'), true);
-    assert.equal(isPlusEventType('plan_select_yearly'), true);
-    assert.equal(isPlusEventType('subscribe'), false);
   });
 
-  it('computes waitlist conversion percentage safely', () => {
-    assert.equal(computePlusConversion(0, 0), null);
-    assert.equal(computePlusConversion(0, 5), null);
-    assert.equal(computePlusConversion(10, 0), 0);
-    assert.equal(computePlusConversion(20, 5), 25);
-    assert.equal(computePlusConversion(3, 1), 33.3);
-    assert.equal(computePlusConversion(2, 10), 100);
+  it('splits receipt items accurately with proportional tax & service charge', () => {
+    const sample = createSampleReceipt(['a', 'b', 'c']);
+    // Pizza 600 / 3 = 200 each; Pasta 300 to b; Drinks 400 / 2 = 200 each to a & c
+    // Subtotals: a=400, b=500, c=400 (sum=1300). Tax=65 (5%), Service=130 (10%) => Grand total = 1495
+    const res = calculateItemWiseBreakdown(sample, ['a', 'b', 'c']);
+    assert.equal(res.itemsSubtotalPaise, 130000);
+    assert.equal(res.taxPaise, 6500);
+    assert.equal(res.servicePaise, 13000);
+    assert.equal(res.grandTotalPaise, 149500);
+    assert.equal(res.unassignedItems.length, 0);
+
+    const sumTotals = res.breakdown.reduce((s, row) => s + row.totalPaise, 0);
+    assert.equal(sumTotals, 149500);
+    assert.equal(res.sharesPaise.a, 46000); // 400 + 20 + 40
+    assert.equal(res.sharesPaise.b, 57500); // 500 + 25 + 50
+    assert.equal(res.sharesPaise.c, 46000); // 400 + 20 + 40
   });
 
-  it('normalizes analytics payload safely and drops unexpected fields', () => {
-    const out = normalizePlusAnalytics({
-      page_visits: 42,
-      unique_page_visitors: 20,
-      monthly_selections: 11,
-      yearly_selections: 9,
-      waitlist_total: 6,
-      waitlist_monthly: 2,
-      waitlist_yearly: 4,
-      emails: ['should-never-appear@example.com'],
-      negative: -5,
-    });
-    assert.deepEqual(out, {
-      page_visits: 42,
-      unique_page_visitors: 20,
-      monthly_selections: 11,
-      yearly_selections: 9,
-      waitlist_total: 6,
-      waitlist_monthly: 2,
-      waitlist_yearly: 4,
-      conversion_pct: 30,
-    });
-    assert.equal('emails' in out, false);
+  it('flags unassigned receipt items and rejects invalid members', () => {
+    const res = calculateItemWiseBreakdown(
+      {
+        merchant: 'Cafe',
+        date: '2026-12-29',
+        items: [{ id: '1', name: 'Garlic Bread', qty: 1, priceRs: 250, assignedTo: ['ghost'] }],
+        taxRs: 0,
+        serviceChargeRs: 0,
+        notes: '',
+      },
+      ['a', 'b']
+    );
+    assert.deepEqual(res.unassignedItems, ['Garlic Bread']);
+    assert.equal(res.breakdown.length, 0);
+  });
+
+  it('generates respectful personalized reminders across all 4 tones', () => {
+    const tones = ['casual', 'friendly', 'polite', 'professional'] as const;
+    for (const tone of tones) {
+      assert.equal(isReminderTone(tone), true);
+      const msg = buildPersonalizedReminder({
+        friendName: 'Kabir',
+        groupName: 'Goa Trip',
+        amountPaise: 120000,
+        daysOpen: 9,
+        tone,
+        senderName: 'Asha',
+        upiId: 'asha@okaxis',
+      });
+      assert.match(msg, /Kabir/);
+      assert.match(msg, /Goa Trip/);
+      assert.match(msg, /₹1,200/);
+      assert.match(msg, /9 days/);
+      assert.match(msg, /asha@okaxis/);
+    }
+    assert.equal(isReminderTone('aggressive'), false);
+  });
+
+  it('computes Smart Settlement Insights accurately on sample data', () => {
+    const now = Date.now();
+    const data = createSampleData(now);
+    const ins = computeSmartInsights(data.groups, (g) => g.me, now);
+    assert.equal(ins.groupTrends.length, 3);
+    assert.ok(ins.overdueCount >= 1);
+    assert.ok(ins.totalOutstandingPaise > 0);
+    assert.ok(ins.suggestedActions.length >= 1);
+    assert.ok(ins.upcomingDeadlines.length >= 1);
   });
 });

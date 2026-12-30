@@ -20,7 +20,7 @@ const ICONS = {
 };
 
 export function ProfileScreen() {
-  const { data } = useStore();
+  const { data, plusDemo } = useStore();
   const unread = getUnreadCount();
   const isAdmin = effectiveIsAdmin();
 
@@ -28,7 +28,9 @@ export function ProfileScreen() {
     {
       id: 'plus',
       title: 'Evenly Plus',
-      desc: 'Optional extras we’re exploring',
+      desc: plusDemo.active
+        ? `Plus Demo active (${plusDemo.plan === 'yearly' ? 'Yearly · ₹799/yr' : 'Monthly · ₹99/mo'})`
+        : 'AI receipt scan, item split, smart reminders & insights',
       icon: ICONS.star,
       onClick: () => openMoreSub('plus'),
     },
@@ -80,7 +82,14 @@ export function ProfileScreen() {
       <Card className="who2" style={{ gap: 14 }}>
         <Avatar avatar={data.profile.avatar} name={data.profile.name} size="lg" />
         <div style={{ minWidth: 0 }}>
-          <h2 style={{ fontSize: 22 }}>{data.profile.name || 'Friend'}</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 style={{ fontSize: 22 }}>{data.profile.name || 'Friend'}</h2>
+            {plusDemo.active ? (
+              <span className="plus-badge" aria-label="Plus Demo plan active">
+                Plus Demo
+              </span>
+            ) : null}
+          </div>
           <p className="small muted">{data.profile.upi || 'No UPI ID saved yet'}</p>
         </div>
       </Card>

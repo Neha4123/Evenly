@@ -1,24 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import React, { useState } from 'react';
 import {
-  joinPlusWaitlist,
-  loadMyPlusWaitlist,
+  activateDemoPlus,
   navTo,
-  recordPlusEvent,
+  switchToFreePlan,
   useStore,
 } from '../../store/evenlyStore';
 import { fmtDateLong } from '../../utils/format';
-import { FREE_FEATURES, PLUS_FEATURES, PLUS_PLANS, type PlusPlan } from '../../utils/plus';
+import {
+  COMPARISON_ROWS,
+  PLUS_PLANS,
+  YEARLY_SAVINGS_RS,
+  type PlusPlan,
+} from '../../utils/plus';
+import { PlusFeaturesLab } from '../plus/PlusFeaturesLab';
 import {
   DotGrid,
   FocusIn,
   Magnet,
   RubberSegment,
-  ShimmerBlock,
   SpotlightCard,
   StarBorder,
 } from '../ui/MotionBits';
 import { Card, ProfileBack, SectionTitle } from '../ui/Shared';
+
+type FlowStep = 'overview' | 'plan' | 'checkout';
 
 const BILLING_OPTIONS: Array<{ value: PlusPlan; label: string }> = [
   { value: 'monthly', label: 'Monthly · ₹99/mo' },
@@ -26,48 +31,159 @@ const BILLING_OPTIONS: Array<{ value: PlusPlan; label: string }> = [
 ];
 
 export function PlusScreen() {
-  const { plusWaitlist, plusWaitlistLoaded, userId } = useStore();
-  const [selectedPlan, setSelectedPlan] = useState<PlusPlan>(plusWaitlist?.selectedPlan || 'monthly');
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'info' | 'err'; text: string } | null>(null);
-
-  useEffect(() => {
-    void loadMyPlusWaitlist();
-    void recordPlusEvent('page_visit');
-  }, [userId]);
-
-  useEffect(() => {
-    if (plusWaitlist?.selectedPlan) {
-      setSelectedPlan(plusWaitlist.selectedPlan);
-    }
-  }, [plusWaitlist?.selectedPlan]);
-
-  const handlePlanChange = (plan: PlusPlan) => {
-    setSelectedPlan(plan);
-    setFeedback(null);
-    void recordPlusEvent(plan === 'yearly' ? 'plan_select_yearly' : 'plan_select_monthly');
-  };
-
-  const handleJoinWaitlist = async () => {
-    if (busy || plusWaitlist) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await joinPlusWaitlist(selectedPlan);
-      if (res.status === 'joined') {
-        setFeedback({ kind: 'ok', text: res.message });
-      } else if (res.status === 'already_joined' || res.status === 'preview') {
-        setFeedback({ kind: 'info', text: res.message });
-      } else {
-        setFeedback({ kind: 'err', text: res.message });
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { plusDemo } = useStore();
+  const [step, setStep] = useState<FlowStep>('overview');
+  const [selectedPlan, setSelectedPlan] = useState<PlusPlan>(plusDemo.plan || 'yearly');
 
   const activePlan = PLUS_PLANS[selectedPlan];
-  const joinedPlanMeta = plusWaitlist ? PLUS_PLANS[plusWaitlist.selectedPlan] : null;
+
+  const openUpgradeFlow = () => {
+    setStep('plan');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleConfirmDemo = () => {
+    activateDemoPlus(selectedPlan);
+    setStep('overview');
+  };
+
+  if (step === 'plan') {
+    return (
+      <div className="stack">
+        <ProfileBack onBack={() => setStep('overview')} label="Back to Evenly Plus" />
+
+        <Card className="stack">
+          <div className="steps" aria-label="Step 1 of 2">
+            <i className="on" />
+            <i />
+          </div>
+          <span className="plus-badge">Step 1 of 2 · Choose plan</span>
+          <h1 className="title" style={{ fontSize: 28 }}>
+            Pick your Evenly Plus plan
+          </h1>
+          <p className="small muted">
+            Proposed subscription pricing for this prototype. Nothing will be charged.
+          </p>
+
+          <div className="stack" style={{ gap: 12 }}>
+            {(['monthly', 'yearly'] as PlusPlan[]).map((planId) => {
+              const meta = PLUS_PLANS[planId];
+              const isSelected = selectedPlan === planId;
+              return (
+                <button
+                  key={planId}
+                  type="button"
+                  className="plus-select-card"
+                  data-selected={isSelected ? 'true' : 'false'}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedPlan(planId)}
+                >
+                  <div className="line">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 18, fontFamily: 'var(--display)' }}>
+                        {meta.label}
+                      </strong>
+                      {meta.savingsRs > 0 ? (
+                        <span className="plus-badge">Save ₹{meta.savingsRs}</span>
+                      ) : null}
+                    </div>
+                    <b className="num pos" style={{ fontSize: 22, fontFamily: 'var(--display)' }}>
+                      {meta.priceDisplay}
+                      <span className="small muted" style={{ fontWeight: 600 }}>
+                        {meta.cadence}
+                      </span>
+                    </b>
+                  </div>
+                  <span className="small muted">{meta.sublabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <Magnet>
+            <button
+              type="button"
+              className="btn wide"
+              onClick={() => setStep('checkout')}
+            >
+              Continue to simulated checkout ({activePlan.priceDisplay}
+              {activePlan.cadence})
+            </button>
+          </Magnet>
+        </Card>
+      </div>
+    );
+  }
+
+  if (step === 'checkout') {
+    return (
+      <div className="stack">
+        <ProfileBack onBack={() => setStep('plan')} label="Back to plan selection" />
+
+        <Card className="stack">
+          <div className="steps" aria-label="Step 2 of 2">
+            <i className="on" />
+            <i className="on" />
+          </div>
+          <span className="plus-badge plus-badge--ai">Step 2 of 2 · Simulated checkout</span>
+          <h1 className="title" style={{ fontSize: 28 }}>
+            Review demo upgrade
+          </h1>
+
+          <div className="panel stack" style={{ gap: 8 }}>
+            <div className="line">
+              <span className="muted">Selected plan</span>
+              <strong>Evenly Plus · {activePlan.label}</strong>
+            </div>
+            <div className="line">
+              <span className="muted">Proposed price</span>
+              <b className="num pos">
+                {activePlan.priceDisplay}
+                {activePlan.cadence}
+              </b>
+            </div>
+            {activePlan.savingsRs > 0 ? (
+              <div className="line small">
+                <span className="muted">Savings vs monthly</span>
+                <span className="plus-save">₹{activePlan.savingsRs} saved per year</span>
+              </div>
+            ) : null}
+            <div
+              className="line"
+              style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}
+            >
+              <strong>Due today (demo)</strong>
+              <b className="num pos" style={{ fontSize: 20 }}>
+                ₹0
+              </b>
+            </div>
+          </div>
+
+          <div className="small muted">
+            Activating unlocks all four Evenly Plus features in this browser: AI receipt scanning,
+            AI item-wise splitting, AI-personalized reminders, and Smart settlement insights.
+            You can switch back to the Free plan at any time.
+          </div>
+
+          <Magnet>
+            <button type="button" className="btn wide" onClick={handleConfirmDemo}>
+              Confirm Demo Upgrade
+            </button>
+          </Magnet>
+          <p className="small muted" style={{ textAlign: 'center', marginTop: -4 }}>
+            Demo mode: No payment will be charged.
+          </p>
+          <button
+            type="button"
+            className="btn ghost wide"
+            onClick={() => setStep('overview')}
+          >
+            Cancel
+          </button>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
@@ -76,36 +192,48 @@ export function PlusScreen() {
       <div className="phero">
         <DotGrid className="dotsbg" />
         <div className="eyebrow" style={{ color: '#9fcdb8' }}>
-          Evenly Plus · Optional Upgrade
+          Evenly Plus · Prototype
         </div>
         <h1 className="title" style={{ color: '#f7f7f2', marginTop: 6 }}>
-          <FocusIn text="Split free forever. Upgrade for smart speed." />
+          <FocusIn text="Settle faster, smarter, and less awkwardly." />
         </h1>
         <p className="small" style={{ color: '#dcebe1', marginTop: 10 }}>
-          Core expense splitting, groups, and 7-day settlement tracking stay completely free.
-          Evenly Plus is an optional upcoming plan — join the waitlist to shape what launches first.
+          Core group splitting and settlement tracking stay free forever. Upgrade to Plus Demo to
+          try AI receipt scanning, item-wise splits, personalized reminders, and smart insights.
         </p>
       </div>
+
+      {plusDemo.active ? (
+        <div className="ok" role="status">
+          <span>
+            <strong>Plus Demo active</strong> ({PLUS_PLANS[plusDemo.plan].label} ·{' '}
+            {PLUS_PLANS[plusDemo.plan].priceDisplay}
+            {PLUS_PLANS[plusDemo.plan].cadence})
+            {plusDemo.activatedAt ? ` · Activated ${fmtDateLong(plusDemo.activatedAt)}` : ''}. No
+            real payment was collected.
+          </span>
+          <button type="button" className="link small" onClick={switchToFreePlan}>
+            Switch to Free plan
+          </button>
+        </div>
+      ) : null}
 
       <Card className="stack" style={{ gap: 10 }}>
         <div className="head">
           <div>
-            <SectionTitle>Proposed billing preference</SectionTitle>
+            <SectionTitle>Proposed pricing</SectionTitle>
             <p className="small muted">
-              No payment details collected today. Choosing helps us pick fair launch pricing.
+              Save <strong>₹{YEARLY_SAVINGS_RS}</strong> per year with yearly billing compared to
+              12 months at ₹99/month.
             </p>
           </div>
-          {!isSupabaseConfigured ? (
-            <span className="plus-badge plus-badge--muted">Preview mode</span>
-          ) : (
-            <span className="plus-badge plus-badge--ai">Early waitlist</span>
-          )}
+          <span className="plus-badge">Save ₹{YEARLY_SAVINGS_RS}/yr</span>
         </div>
         <RubberSegment
           options={BILLING_OPTIONS}
           value={selectedPlan}
-          onChange={handlePlanChange}
-          ariaLabel="Choose Monthly or Yearly proposed pricing"
+          onChange={setSelectedPlan}
+          ariaLabel="Toggle Monthly or Yearly proposed pricing"
           className="seg"
         />
       </Card>
@@ -116,49 +244,50 @@ export function PlusScreen() {
           <div>
             <h2 style={{ fontSize: 22 }}>Evenly Free</h2>
             <p className="small muted" style={{ marginTop: 4 }}>
-              Everything your group needs to split fairly and settle calmly.
+              All essential splitting, group management, and settlement tracking.
             </p>
           </div>
-
           <div className="plus-price-row">
             <span className="plus-price num">₹0</span>
             <span className="plus-cadence">forever</span>
           </div>
-
           <ul className="plus-feats" aria-label="Evenly Free features">
-            {FREE_FEATURES.map((feat) => (
-              <li key={feat}>
+            {COMPARISON_ROWS.filter((r) => r.free).map((r) => (
+              <li key={r.feature}>
                 <span className="plus-check plus-check--soft" aria-hidden="true">
                   ✓
                 </span>
-                <span>{feat}</span>
+                <span>{r.feature}</span>
               </li>
             ))}
           </ul>
-
-          <button
-            type="button"
-            className="btn ghost wide"
-            onClick={() => navTo('home')}
-          >
-            Continue with Free
-          </button>
+          {plusDemo.active ? (
+            <button type="button" className="btn ghost wide" onClick={switchToFreePlan}>
+              Switch back to Free
+            </button>
+          ) : (
+            <button type="button" className="btn ghost wide" onClick={() => navTo('home')}>
+              Current plan · Continue free
+            </button>
+          )}
         </SpotlightCard>
 
         <SpotlightCard className="plus-tier plus-tier--featured">
           <StarBorder className="starlight" color="#74d6b0" radius={20} />
 
           <div className="head" style={{ gap: 8 }}>
-            <span className="plus-badge">Early Access Waitlist</span>
-            {activePlan.savingsPct ? (
-              <span className="plus-save">Save {activePlan.savingsPct}%</span>
+            <span className="plus-badge">
+              {plusDemo.active ? 'Plus Demo Active' : 'Recommended Prototype'}
+            </span>
+            {activePlan.savingsRs > 0 ? (
+              <span className="plus-save">Save ₹{activePlan.savingsRs}</span>
             ) : null}
           </div>
 
           <div>
             <h2 style={{ fontSize: 22 }}>Evenly Plus</h2>
             <p className="small muted" style={{ marginTop: 4 }}>
-              Smart AI helpers and deep insights for frequent trips and flatmates.
+              Everything in Free, plus four AI-assisted speed &amp; insight upgrades.
             </p>
           </div>
 
@@ -168,106 +297,44 @@ export function PlusScreen() {
               <span className="plus-cadence">{activePlan.cadence}</span>
             </div>
             <p className="small muted" style={{ marginTop: 4 }}>
-              {activePlan.sublabel} · Not charged today
+              {activePlan.sublabel} · Prototype only, no real charge
             </p>
           </div>
 
-          <ul className="plus-feats" aria-label="Evenly Plus planned features">
-            {PLUS_FEATURES.map((feat) => (
-              <li key={feat}>
+          <ul className="plus-feats" aria-label="Evenly Plus exclusive features">
+            {COMPARISON_ROWS.filter((r) => r.plus && !r.free).map((r) => (
+              <li key={r.feature}>
                 <span className="plus-check" aria-hidden="true">
                   ✓
                 </span>
-                <span>{feat}</span>
+                <strong>{r.feature}</strong>
               </li>
             ))}
           </ul>
 
-          {!plusWaitlistLoaded ? (
-            <ShimmerBlock height={46} radius={14} />
-          ) : plusWaitlist && joinedPlanMeta ? (
-            <div className="stack" style={{ gap: 10 }}>
-              <div className="ok" role="status" aria-live="polite">
-                <span>
-                  On the waitlist ({joinedPlanMeta.label} · {joinedPlanMeta.priceDisplay}
-                  {joinedPlanMeta.cadence})
-                </span>
-              </div>
-              <p className="small muted">
-                Joined {fmtDateLong(plusWaitlist.joinedAt)}.
-                {plusWaitlist.synced
-                  ? ' No subscription has started and no payment details were collected.'
-                  : ' Saved locally in preview mode only.'}
-              </p>
-              <button type="button" className="btn ghost wide" disabled>
-                ✓ Joined Plus Waitlist
+          {plusDemo.active ? (
+            <div className="stack" style={{ gap: 8 }}>
+              <button type="button" className="btn ghost wide" onClick={openUpgradeFlow}>
+                Change demo plan ({PLUS_PLANS[plusDemo.plan].label})
+              </button>
+              <button type="button" className="link small" onClick={switchToFreePlan}>
+                Switch back to Free plan
               </button>
             </div>
           ) : (
-            <div className="stack" style={{ gap: 8 }}>
-              <Magnet>
-                <button
-                  type="button"
-                  className="btn wide"
-                  disabled={busy}
-                  onClick={() => void handleJoinWaitlist()}
-                >
-                  {busy ? 'Joining waitlist…' : 'Join Plus Waitlist'}
-                </button>
-              </Magnet>
-              <p className="small muted" style={{ textAlign: 'center' }}>
-                Waitlist only · No payment required · ₹99/mo or ₹799/yr proposed
-              </p>
-            </div>
+            <Magnet>
+              <button type="button" className="btn wide" onClick={openUpgradeFlow}>
+                Upgrade to Plus
+              </button>
+            </Magnet>
           )}
-
-          {feedback ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className={feedback.kind === 'err' ? 'err' : feedback.kind === 'ok' ? 'ok' : 'banner small'}
-            >
-              <span>{feedback.text}</span>
-            </div>
-          ) : null}
         </SpotlightCard>
       </div>
 
-      <Card className="sage stack">
-        <SectionTitle>Waitlist, not a paid charge</SectionTitle>
-        <p className="small muted">
-          Evenly Plus hasn’t launched yet. Joining the waitlist reserves early access and records
-          only your account ID, chosen plan ({PLUS_PLANS.monthly.priceDisplay}/month or{' '}
-          {PLUS_PLANS.yearly.priceDisplay}/year), and timestamp so we can measure genuine demand.
-          Your core expense-splitting tools remain free for everyone.
-        </p>
-      </Card>
-
-      <Card className="stack">
-        <SectionTitle>The 7-day settlement rhythm</SectionTitle>
-        <div className="how">
-          <div>
-            <span>
-              <strong>Day 1</strong> — Add the bill in seconds and split fairly for free.
-            </span>
-          </div>
-          <div>
-            <span>
-              <strong>Day 5</strong> — A gentle heads-up before the week is up.
-            </span>
-          </div>
-          <div>
-            <span>
-              <strong>Day 7</strong> — Ready-to-send reminder with your UPI ID.
-            </span>
-          </div>
-          <div>
-            <span>
-              <strong>Goal</strong> — Everyone settled calmly within a week.
-            </span>
-          </div>
-        </div>
-      </Card>
+      <PlusFeaturesLab
+        unlocked={plusDemo.active}
+        onRequestUpgrade={openUpgradeFlow}
+      />
     </div>
   );
 }

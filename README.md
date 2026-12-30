@@ -1,0 +1,396 @@
+<div align="center">
+
+<img src="./docs/assets/evenly-logo.svg" alt="evenly logo" width="88" height="88" />
+
+# evenly
+
+**Split expenses, not friendships.**
+
+AI-powered expense splitting and smarter group settlements.
+
+<p>
+  <img src="https://img.shields.io/badge/AI%20Powered-Gemini%20API-176B50?style=flat-square&logoColor=white" alt="AI Powered" />
+  <img src="https://img.shields.io/badge/Mobile%20First-Responsive%20UI-1F8A66?style=flat-square" alt="Mobile First" />
+  <img src="https://img.shields.io/badge/TypeScript-7.0.2-176B50?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/SQL-PostgreSQL-2E7D60?style=flat-square&logo=postgresql&logoColor=white" alt="SQL" />
+  <img src="https://img.shields.io/badge/React-19.0.1-176B50?style=flat-square&logo=react&logoColor=white" alt="React" />
+  <img src="https://img.shields.io/badge/Vite-8.3.0-1F8A66?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-176B50?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
+  <img src="https://img.shields.io/badge/Unit%20Tests-15%2F15%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
+  <img src="https://img.shields.io/badge/Evenly%20Plus-Prototype%20Demo-0F4A38?style=flat-square" alt="Evenly Plus" />
+</p>
+
+<p>
+  <a href="#overview">Overview</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How It Works</a> ·
+  <a href="#evenly-plus">Evenly Plus</a> ·
+  <a href="#tech-stack">Tech Stack</a> ·
+  <a href="#testing">Testing</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
+
+</div>
+
+---
+
+## Overview
+
+**evenly** is a mobile-first shared-expense management web application built for friends, flatmates, and travel groups who want clear balances and less awkward follow-ups.
+
+It brings group expense tracking, flexible bill splitting, two-step settlement confirmation, WhatsApp-ready reminders, and optional AI assistance into one calm, forest-green fintech interface.
+
+**Core product objective:** Help groups settle shared expenses within **7 days**. This 7-day window drives the in-app progress bars, due-date chips, and reminder prompts as a product goal—not a claim of already-achieved user metrics.
+
+> Evenly is a ledger and coordination tool. It does **not** hold, transfer, or process real money.
+
+---
+
+## Features
+
+| | Feature | Description | Status in Code |
+| :---: | --- | --- | --- |
+| 👥 | **Group Expense Management** | Create and manage shared groups, invite codes, member lists, avatars, and group settings. | Implemented |
+| ➗ | **Flexible Splitting** | Equal, exact amount, percentage, weight, and itemised splits with automatic paise-accurate remainder distribution. | Implemented |
+| 🧾 | **Manual Expense Entry** | Add, edit, review, and cancel expenses with built-in calculator support and payer/participant tracking. | Implemented |
+| 📲 | **WhatsApp Invitations** | Generate shareable invite codes and validated `wa.me` links for inviting friends directly. | Implemented |
+| 🔔 | **Payment Reminders** | Draft polite, ready-to-copy or WhatsApp-ready reminders with tone selection and reminder history. | Implemented |
+| 🤝 | **Settlement Tracking** | Track open FIFO balances with a 7-day countdown, UPI pay links, "Mark as paid" claims, and receiver confirmation. | Implemented |
+| 🤖 | **AI Expense Assistant** | Server-proxied Gemini assistant for Q&A, natural-language expense parsing, reminder drafting, and bill scanning with graceful local fallbacks. | Implemented |
+| 🔐 | **Authentication & Privacy** | Email/password auth via Supabase Auth, optional interactive preview mode when unconfigured, legal docs, and privacy-first PII redaction before AI prompts. | Implemented |
+| 📊 | **Admin Analytics** | Server-gated admin dashboard (`is_admin()` / `scoreboard_totals()`) for settlement velocity, account totals, and group health. | Implemented |
+| ✨ | **Interactive UI & Motion** | Custom zero-dependency motion components (`AuroraBg`, `SpotlightCard`, `DotGrid`, `StarBorder`, `RubberSegment`, `Magnet`, `TextType`, `ShimmerBlock`) respecting `prefers-reduced-motion`. | Implemented |
+| ⭐ | **Evenly Plus Prototype** | Optional demo tier unlocking AI receipt scanning, AI item-wise splitting, AI-personalized reminders, and smart settlement insights in local browser state. | Prototype |
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A[Create Account] --> B[Create Group]
+    B --> C[Invite Friends]
+    C --> D[Add Expense]
+    D --> E[Split Expense]
+    E --> F[Track Balances]
+    F --> G[Send Reminders]
+    G --> H[Settle Balance]
+    H --> I[Confirm Settlement]
+
+    classDef primary fill:#176B50,stroke:#0F4A38,color:#FFFFFF,stroke-width:1.5px;
+    classDef secondary fill:#DCEBE1,stroke:#176B50,color:#1D2421,stroke-width:1.5px;
+    classDef accent fill:#1F8A66,stroke:#0F4A38,color:#FFFFFF,stroke-width:1.5px;
+
+    class A,D,H primary;
+    class B,C,F,G secondary;
+    class E,I accent;
+```
+
+**Important:** Evenly tracks expenses, balances, and confirmations. Actual payments happen outside the app (for example, via UPI apps or cash). Both sides stay aligned through a two-step flow: the payer marks an amount as paid, and the receiver confirms once it lands.
+
+---
+
+## Evenly Plus
+
+Core expense splitting, group management, invitations, basic reminders, and settlement tracking remain free. **Evenly Plus** is an optional subscription prototype featuring four AI-assisted upgrades:
+
+1. **AI Receipt Scanning** — Upload or capture receipts to extract merchant name, date, line items, quantities, taxes, service charges, and totals for review before saving.
+2. **AI Item-Wise Expense Splitting** — Assign individual items to specific group members with automatic proportional tax and service-charge allocation.
+3. **AI-Personalized Payment Reminders** — Generate respectful reminders across four tones (`casual`, `friendly`, `polite`, and `professional`).
+4. **Smart Settlement Insights** — Surface pending balance aging, top outstanding pairs, and settlement pace summaries directly inside the app.
+
+### Proposed Pricing
+
+| Plan | Proposed Price | Notes |
+| --- | :---: | --- |
+| **Monthly** | **₹99/month** | Flexible monthly option |
+| **Yearly** | **₹799/year** | Save **₹389/year** vs. monthly billing |
+
+<p align="center">
+  <sub>Demo mode: No payment will be charged.</sub>
+</p>
+
+---
+
+## Tech Stack
+
+All versions below are verified directly from `package.json`, `tsconfig.json`, `vite.config.ts`, `server.ts`, and `supabase/`.
+
+### Languages
+- ![TypeScript](https://img.shields.io/badge/TypeScript-7.0.2-176B50?style=flat-square&logo=typescript&logoColor=white) Application UI, state, utilities, tests, and Express server
+- ![SQL](https://img.shields.io/badge/SQL-PostgreSQL-2E7D60?style=flat-square&logo=postgresql&logoColor=white) Schema, Row-Level Security policies, triggers, and RPCs (`supabase/`)
+- ![CSS](https://img.shields.io/badge/CSS-Tailwind%20v4-1F8A66?style=flat-square&logo=css3&logoColor=white) Design tokens, dark mode, motion, and responsive layouts
+- ![HTML5](https://img.shields.io/badge/HTML5-Entry-0F4A38?style=flat-square&logo=html5&logoColor=white) Metadata, Open Graph tags, and inline SVG favicon
+
+### Frontend
+- **React** `^19.0.1` & **React DOM** `^19.0.1`
+- **Vite** `^8.3.0` (with `@vitejs/plugin-react ^6.1.1`)
+- Client-side store & `localStorage` persistence for the local Evenly Plus demo (`evenly_plus_demo_v1`)
+
+### UI & Styling
+- **Tailwind CSS** `^4.3.3` via `@tailwindcss/vite ^4.3.3` and **Autoprefixer** `^10.4.21`
+- **Lucide React** `^0.546.0` icons
+- Custom zero-dependency motion components in `src/components/ui/MotionBits.tsx`
+- Self-hosted **Manrope** and **Inter** WOFF2 fonts (`public/fonts/`)
+
+### Backend & APIs
+- **Express** `^4.21.2` (`server.ts`) mounting Vite middleware in development and serving `dist/` in production
+- Server-side endpoints: `GET /api/health`, `GET /api/ai/status`, `POST /api/ai/ask`, `POST /api/ai/remind`, `POST /api/ai/parse-expense`, `POST /api/ai/scan-bill`
+- Security middleware: CSP, HSTS (production), CORP, `Cache-Control: no-store` on `/api/*`, CSRF `Origin` validation, recursive unsafe-key rejection, rate limiting, and JPEG/PNG/WebP magic-byte image checks
+
+### Database & Auth
+- **Supabase JS** `^2.121.0` (`@supabase/supabase-js`)
+- Supabase Auth (email/password) and JWT verification via `/auth/v1/user`
+- PostgreSQL schema with Row-Level Security (17 tables enabled in `supabase/schema.sql`) and non-destructive migration script (`supabase/upgrade_existing.sql`)
+
+### AI Integrations
+- **@google/genai** `^2.4.0` using `client.interactions.create(...)` (`model: 'gemini-helium'`) server-side only
+- PII redaction (`redactPii`) for emails, UPI IDs, and phone numbers prior to prompting
+- Built-in client-side fallback templates when AI is unconfigured or unavailable
+
+### Testing & QA
+- Node.js built-in test runner (`node:test` + `node:assert/strict`) executed via `tsx` (`^4.21.0`)
+- Type checking via TypeScript (`npm run lint` → `tsc --noEmit`)
+- Dependency vulnerability auditing via `bun audit`
+
+### Tooling & Deployment
+- **Bun** lockfile (`bun.lock`)
+- **esbuild** `^0.25.0`, **tsx** `^4.21.0`, **dotenv** `^17.2.3`
+- Build command: `npm run build` (`vite build`, sourcemaps disabled)
+- Start command: `npm run start` (`node server.ts`)
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    User([User · Mobile / Desktop])
+
+    subgraph Client["Frontend · React 19 + Vite 8 + Tailwind v4"]
+        UI[Screens & MotionBits UI]
+        Store[evenlyStore & Ledger Utils]
+        PlusDemo[Plus Demo State · localStorage]
+    end
+
+    subgraph Server["Backend Proxy · Express (server.ts)"]
+        Sec[Security Middleware · CSP · CSRF · Rate Limit]
+        AuthCheck[Supabase JWT Verification]
+        AIRoutes[/api/ai/* Routes + PII Redaction/]
+    end
+
+    subgraph Supabase["Supabase Platform"]
+        SAuth[Supabase Auth]
+        PG[(PostgreSQL + RLS + RPCs)]
+        Admin[Admin Analytics RPCs]
+    end
+
+    Gemini([Gemini API · @google/genai])
+
+    User --> UI
+    UI --> Store
+    UI --> PlusDemo
+    Store -->|Auth & Data RPCs| SAuth
+    Store -->|Parameterized Queries| PG
+    UI -->|Admin View| Admin
+    UI -->|Bearer JWT| Sec
+    Sec --> AuthCheck
+    AuthCheck --> SAuth
+    AuthCheck --> AIRoutes
+    AIRoutes --> Gemini
+
+    classDef dark fill:#252C29,stroke:#0F4A38,color:#FFFFFF,stroke-width:1.5px;
+    classDef green fill:#176B50,stroke:#0F4A38,color:#FFFFFF,stroke-width:1.5px;
+    classDef mint fill:#DCEBE1,stroke:#176B50,color:#1D2421,stroke-width:1.5px;
+
+    class User,Gemini dark;
+    class Sec,AuthCheck,AIRoutes,SAuth,PG,Admin green;
+    class UI,Store,PlusDemo mint;
+```
+
+---
+
+## Testing
+
+The table below reflects only checks actually executed against the current codebase.
+
+| Check | Command / Probe | Result | Details |
+| --- | --- | :---: | --- |
+| **Production Build** | `npm run build` (`vite build`) | ✅ Passed | Compiled cleanly with `sourcemap: false` |
+| **TypeScript Check** | `npm run lint` (`tsc --noEmit`) | ✅ Passed | 0 errors |
+| **Unit Tests** | `npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts` | ✅ Passed | **15 / 15 passed** across 2 suites (`ledger.test.ts`: 10, `plus.test.ts`: 5), 0 failed, 0 skipped |
+| **Dependency Audit** | `bun audit` | ✅ Passed | 0 vulnerabilities (269 packages checked) |
+| **API Health Probe** | `GET /api/health` | ✅ Passed | `HTTP 200` (`aiConfigured: true`, `supabaseAuthRequired: true`) |
+| **API Auth Guard** | `POST /api/ai/ask` (no JWT) | ✅ Passed | `HTTP 401` (`not_signed_in`) |
+| **API CSRF Guard** | `POST /api/ai/ask` (spoofed `Origin`) | ✅ Passed | `HTTP 403` (`forbidden_origin`) |
+| **Code Coverage** | Not configured | ⚪ Not executed | No coverage reporter is configured in `package.json` |
+| **Live Auth / Multi-User RLS E2E** | Supabase live DB | ⚪ Blocked | Pending execution of `supabase/upgrade_existing.sql` in Supabase SQL Editor and live user credentials |
+
+> **Note:** Unit test results cover pure ledger math, FIFO aging, validation, sanitization, diff/rebase logic, receipt tax splitting, reminder generation, and settlement insight calculations.
+
+---
+
+## Product Metrics
+
+The following KPIs are **proposed targets for measurement** once live usage data is collected—they are **not** measured results:
+
+| Metric | Definition | Status |
+| --- | --- | :---: |
+| **7-Day Settlement Rate** | Share of confirmed settled value paid within 7 days of expense creation | Proposed — not yet measured |
+| **Expense Creation Time** | Median time from opening "Add expense" to saving a valid split | Proposed — not yet measured |
+| **Reminder-to-Settlement Conversion** | Share of sent reminders followed by a confirmed settlement within 48 hours | Proposed — not yet measured |
+| **Group Activation Rate** | Share of new groups that record at least 2 members and 1 expense within 24 hours | Proposed — not yet measured |
+| **Receipt Scan Review Accuracy** | Share of AI-extracted receipt fields accepted without manual correction | Proposed — not yet measured |
+| **Evenly Plus Interest** | Share of active users exploring or activating the Evenly Plus demo flow | Proposed — not yet measured |
+| **Weekly Active Groups** | Unique non-test groups logging expenses or settlements in a rolling 7-day window | Proposed — not yet measured |
+
+---
+
+## Product Screenshots
+
+No permanent screenshot images are currently committed to this repository. Once finalized UI captures are added under `docs/assets/`, they can be linked here directly without broken image paths.
+
+---
+
+## Project Structure
+
+```text
+.
+├── docs/
+│   └── assets/
+│       └── evenly-logo.svg            # Exported logo mark for documentation
+├── public/
+│   └── fonts/                         # Self-hosted Inter & Manrope WOFF2 fonts
+├── src/
+│   ├── components/
+│   │   ├── plus/
+│   │   │   └── PlusFeaturesLab.tsx    # Interactive Evenly Plus feature demos
+│   │   ├── screens/                   # 16 application screens (Home, Groups, Plus, Analytics, etc.)
+│   │   └── ui/                        # Shared primitives, Avatar, and MotionBits suite
+│   ├── data/
+│   │   └── sampleData.ts              # Sample preview dataset (used when Supabase is unset)
+│   ├── lib/
+│   │   ├── ai.ts                      # Client helpers for /api/ai/* routes & fallbacks
+│   │   └── supabase.ts                # Supabase client initialization
+│   ├── store/
+│   │   └── evenlyStore.ts             # App state, sync orchestration, and Plus demo state
+│   ├── types/
+│   │   └── evenly.ts                  # Shared TypeScript interfaces
+│   ├── utils/
+│   │   ├── ledger.ts                  # Paise math, splits, FIFO lots, validation & diffing
+│   │   ├── ledger.test.ts             # Unit tests for ledger logic (10 tests)
+│   │   ├── plus.ts                    # Pricing, item-wise split math, reminders & insights
+│   │   ├── plus.test.ts               # Unit tests for Evenly Plus logic (5 tests)
+│   │   ├── avatarsData.ts             # Inline SVG avatar definitions
+│   │   ├── constants.ts               # App constants & status metadata
+│   │   ├── format.ts                  # Currency, date, UPI & WhatsApp URL formatters
+│   │   └── sync.ts                    # Sync helpers
+│   ├── App.tsx                        # Main application shell & navigation
+│   ├── index.css                      # Tailwind v4 import, theme tokens & motion styles
+│   └── main.tsx                       # React entry point
+├── supabase/
+│   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
+│   └── upgrade_existing.sql           # Non-destructive upgrade migration for existing DBs
+├── EVENLY_SECURITY_AUDIT.md           # Detailed security & readiness audit report
+├── .env.example                       # Placeholder environment variable template
+├── index.html                         # HTML entry & metadata
+├── metadata.json                      # Application name, description & capabilities
+├── package.json                       # Dependencies & scripts
+├── server.ts                          # Express server, security headers & Gemini proxy
+├── tsconfig.json                      # TypeScript compiler configuration
+└── vite.config.ts                     # Vite build & plugin configuration
+```
+
+---
+
+## Installation
+
+### Prerequisites
+- Node.js 20+ (or Bun)
+- A Supabase project *(optional — leave Supabase variables blank to explore preview mode with sample data)*
+- A Gemini API key *(optional — AI endpoints fall back cleanly when unconfigured)*
+
+### 1. Clone and install dependencies
+
+```bash
+git clone <your-repository-url>
+cd evenly
+npm install
+```
+
+### 2. Configure environment variables
+
+Copy `.env.example` to `.env.local` and fill in your own values (never commit real keys):
+
+```bash
+cp .env.example .env.local
+```
+
+```env
+GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
+APP_URL="http://localhost:3000"
+
+# Optional Supabase client configuration (leave blank for sample preview mode)
+VITE_SUPABASE_URL="https://YOUR_PROJECT_REF.supabase.co"
+VITE_SUPABASE_PUBLISHABLE_KEY="YOUR_SUPABASE_PUBLISHABLE_KEY"
+
+# Optional toggles
+VITE_AI_ENABLED="false"
+VITE_PUSH_KEY=""
+VITE_TURNSTILE_KEY=""
+```
+
+### 3. Apply database schema (when using Supabase)
+
+- **New database:** Run `supabase/schema.sql` in the Supabase SQL Editor.
+- **Existing database:** Run `supabase/upgrade_existing.sql` in the Supabase SQL Editor to add admin allowlist sync, contacts, join requests, notices, logs, and RPCs non-destructively.
+
+### 4. Run locally
+
+```bash
+npm run dev
+```
+
+The app and API proxy start on `http://localhost:3000`.
+
+### 5. Build, type-check, and test
+
+```bash
+npm run lint
+npm run build
+npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts
+```
+
+---
+
+## Security & Privacy
+
+- **Server-side API protection:** `/api/ai/*` endpoints enforce Supabase JWT verification (`401` when unauthenticated), same-origin / `APP_URL` CSRF checks (`403` on spoofed origins), recursive prototype-pollution key rejection (`400`), bounded rate limiting, and JPEG/PNG/WebP magic-byte image validation on receipt scans.
+- **Hardened HTTP headers:** Express applies Content-Security-Policy (iframe-compatible), production HSTS, `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: no-store` on API responses; Vite builds disable production sourcemaps.
+- **Privacy before AI prompts:** `redactPii()` strips email addresses, UPI IDs, and phone numbers before forwarding expense summaries to Gemini.
+- **Row-Level Security:** All 17 PostgreSQL tables in `supabase/schema.sql` enable RLS, and admin access is enforced server-side via `admin_allowlist` and `is_admin()`.
+- **Known pending items:** Live authenticated multi-user RLS tests await running `supabase/upgrade_existing.sql` in the Supabase SQL Editor. In-app `JoinRequestsBanner` accept/decline controls in `src/components/screens/HomeScreen.tsx` currently show flash confirmations rather than invoking the backend `answer_request` / `block_request` RPCs. See `EVENLY_SECURITY_AUDIT.md` for full details.
+
+---
+
+## Roadmap
+
+All items below are **future scope** and not yet implemented in production:
+
+- **Wire live join-request actions** — Connect `JoinRequestsBanner` accept/decline buttons to `answer_request` and `block_request` Supabase RPCs.
+- **Live multi-user E2E test suite** — Run automated Playwright + Supabase auth/RLS verification after applying `supabase/upgrade_existing.sql`.
+- **CSV / PDF expense exports** — Let users export group histories and itemized summaries cleanly.
+- **Push notifications & scheduled nudges** — Opt-in Web Push reminders synced with the 7-day settlement cycle.
+- **Production payment-link & billing integration** — Evaluate real subscription billing only after validating willingness to pay.
+- **Enhanced multilingual & OCR support** — Broaden regional receipt parsing and reminder language options.
+
+---
+
+<div align="center">
+
+**evenly**
+
+*Split expenses, not friendships.*
+
+</div>

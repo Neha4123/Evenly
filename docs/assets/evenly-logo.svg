@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" width="96" height="96" role="img" aria-label="evenly logo">
+  <rect width="30" height="30" rx="8" fill="#176B50" />
+  <path d="M15 15V5a10 10 0 0 1 8.66 15z" fill="#FFFFFF" />
+  <path d="M15 15l8.66 5a10 10 0 0 1-17.32 0z" fill="#FFFFFF" fill-opacity="0.78" />
+  <path d="M15 15l-8.66 5A10 10 0 0 1 15 5z" fill="#FFFFFF" fill-opacity="0.56" />
+  <path d="M15 15V5M15 15l8.66 5M15 15l-8.66 5" fill="none" stroke="#176B50" stroke-width="1.6" stroke-linecap="round" />
+</svg>

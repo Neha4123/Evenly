@@ -3,11 +3,14 @@ import { fmt, pairs } from '../utils/ledger';
 import { supabase } from './supabase';
 
 export interface ParsedExpenseDraft {
+  merchant?: string;
   desc: string;
   amount: number | null;
+  tax?: number;
+  serviceCharge?: number;
   paidBy: string | null;
   participants: string[];
-  items: Array<{ name: string; price: number }>;
+  items: Array<{ name: string; qty?: number; price: number }>;
   date: string | null;
   notes: string;
 }
@@ -70,7 +73,7 @@ export async function generateAiReminder(payload: {
   amount: string;
   days: number;
   state: PairSummary['state'];
-  tone: ToneKey;
+  tone: ToneKey | 'polite' | 'professional';
 }): Promise<{ text: string }> {
   return postAi<{ text: string }>('/api/ai/remind', payload);
 }
