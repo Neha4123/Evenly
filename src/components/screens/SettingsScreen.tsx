@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LogOut } from 'lucide-react';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   effectiveIsAdmin,
@@ -9,7 +10,6 @@ import {
   resetSampleData,
   saveNotificationPreferences,
   setDemoMode,
-  setRoute,
   setTheme,
   signOutAccount,
   togglePref,
@@ -375,17 +375,6 @@ export function SettingsScreen() {
 
       <Card className="stack">
         <SectionTitle>About &amp; legal</SectionTitle>
-        <button
-          type="button"
-          className="link small"
-          style={{ justifySelf: 'start' }}
-          onClick={() => {
-            navTo('home');
-            setRoute({ showPlusPop: true });
-          }}
-        >
-          Show the Evenly Plus pop-up again
-        </button>
         <div className="acts">
           <button type="button" className="link small" onClick={() => openDoc('privacy')}>
             Privacy policy
@@ -421,18 +410,21 @@ export function SettingsScreen() {
             </tr>
           </tbody>
         </table>
-        <div className="acts">
-          {userId ? (
-            <button type="button" className="btn ghost sm" onClick={() => void signOutAccount()}>
-              Sign out
+        {userId ? (
+          <div className="signout-row">
+            <button type="button" className="btn signout" onClick={() => void signOutAccount()}>
+              <LogOut size={16} strokeWidth={2.2} aria-hidden="true" />
+              <span>Sign out</span>
             </button>
-          ) : null}
-          {adminAuthorized ? (
+          </div>
+        ) : null}
+        {adminAuthorized ? (
+          <div className="acts">
             <button type="button" className="btn ghost sm" onClick={resetSampleData}>
               Reset sample data
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         {!confirmErase ? (
           <button type="button" className="link small owe" style={{ justifySelf: 'start' }} onClick={() => setConfirmErase(true)}>
             Erase my Evenly data

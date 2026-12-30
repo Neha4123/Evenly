@@ -9,7 +9,9 @@ import {
   createSampleReceipt,
   isPlusPlan,
   isReminderTone,
+  localDayKey,
   PLUS_PLANS,
+  shouldShowDailyPlusPopup,
   YEARLY_SAVINGS_RS,
 } from './plus.ts';
 
@@ -92,5 +94,23 @@ describe('Evenly Plus prototype logic', () => {
     assert.ok(ins.totalOutstandingPaise > 0);
     assert.ok(ins.suggestedActions.length >= 1);
     assert.ok(ins.upcomingDeadlines.length >= 1);
+  });
+
+  it('shows the daily Evenly Plus popup once per local calendar day unless Plus is active', () => {
+    const day1 = new Date(2026, 11, 30, 9, 0, 0).getTime();
+    const day1Later = new Date(2026, 11, 30, 23, 30, 0).getTime();
+    const day2 = new Date(2026, 11, 31, 0, 5, 0).getTime();
+
+    assert.equal(localDayKey(day1), '2026-12-30');
+    assert.equal(localDayKey(day2), '2026-12-31');
+
+    // First visit on day 1 -> show
+    assert.equal(shouldShowDailyPlusPopup(null, false, day1), true);
+    // Already shown earlier on day 1 -> hide
+    assert.equal(shouldShowDailyPlusPopup('2026-12-30', false, day1Later), false);
+    // Next calendar day -> show again
+    assert.equal(shouldShowDailyPlusPopup('2026-12-30', false, day2), true);
+    // Plus already active -> never show
+    assert.equal(shouldShowDailyPlusPopup(null, true, day2), false);
   });
 });

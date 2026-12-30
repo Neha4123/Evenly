@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   getAllOpenPairs,
   meOf,
@@ -12,6 +12,11 @@ import {
 import { SPARK_PATH } from '../../utils/constants';
 import { fmtDateLong, greeting } from '../../utils/format';
 import { fmt, ledger, live, pairs } from '../../utils/ledger';
+import {
+  localDayKey,
+  PLUS_PLANS,
+  shouldShowDailyPlusPopup,
+} from '../../utils/plus';
 import { Avatar } from '../ui/Avatar';
 import { Counter, DotGrid, SpotlightCard } from '../ui/MotionBits';
 import {
@@ -27,9 +32,39 @@ import {
   Title,
 } from '../ui/Shared';
 
+const PLUS_DAILY_POP_KEY = 'evenly_plus_daily_pop_v1';
+
+function dailyPopStorageKey(userId: string | null): string {
+  return `${PLUS_DAILY_POP_KEY}:${userId || 'anon'}`;
+}
+
+function readLastDailyPopDay(userId: string | null): string | null {
+  try {
+    return localStorage.getItem(dailyPopStorageKey(userId));
+  } catch {
+    return null;
+  }
+}
+
+function markDailyPopShown(userId: string | null): void {
+  try {
+    localStorage.setItem(dailyPopStorageKey(userId), localDayKey());
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function HomeScreen() {
-  const { data, route, requests, isAnonymous } = useStore();
+  const { data, route, requests, isAnonymous, plusDemo, userId } = useStore();
   const now = Date.now();
+
+  useEffect(() => {
+    if (route.showPlusPop) return;
+    if (shouldShowDailyPlusPopup(readLastDailyPopDay(userId), plusDemo.active)) {
+      markDailyPopShown(userId);
+      setRoute({ showPlusPop: true });
+    }
+  }, [userId, plusDemo.active]);
 
   const summary = useMemo(() => {
     let owedToMe = 0;
@@ -307,29 +342,36 @@ export function HomeScreen() {
 
       {route.showPlusPop ? (
         <Modal
-          title="Meet Evenly Plus"
-          onClose={() => setRoute({ showPlusPop: false })}
+          title="Evenly Plus"
+          onClose={() => {
+            markDailyPopShown(userId);
+            setRoute({ showPlusPop: false });
+          }}
         >
-          <p className="muted">
-            Always free to split and settle with friends. Evenly Plus is an optional extra we’re building with smart bill scans, quiet automatic reminders, and trip insights.
+          <p className="muted" style={{ margin: 0 }}>
+            Scan receipts, split by item, and send smarter reminders — from {PLUS_PLANS.monthly.priceDisplay}{PLUS_PLANS.monthly.cadence}.
           </p>
           <div className="acts">
             <button
               type="button"
               className="btn wide"
               onClick={() => {
+                markDailyPopShown(userId);
                 setRoute({ showPlusPop: false });
                 openMoreSub('plus');
               }}
             >
-              See what’s in Plus
+              Explore Plus
             </button>
             <button
               type="button"
               className="btn ghost wide"
-              onClick={() => setRoute({ showPlusPop: false })}
+              onClick={() => {
+                markDailyPopShown(userId);
+                setRoute({ showPlusPop: false });
+              }}
             >
-              Maybe later
+              Not now
             </button>
           </div>
         </Modal>

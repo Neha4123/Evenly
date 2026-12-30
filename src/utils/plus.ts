@@ -468,3 +468,28 @@ export function computeSmartInsights(
     suggestedActions: suggestedActions.slice(0, 4),
   };
 }
+
+/* ---------------- Daily Evenly Plus Popup ---------------- */
+
+/** Returns the user's local calendar date as YYYY-MM-DD. */
+export function localDayKey(now = Date.now()): string {
+  const d = new Date(now);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Returns true when the daily Evenly Plus popup should appear:
+ * once per local calendar day for users who do not already have Plus active.
+ */
+export function shouldShowDailyPlusPopup(
+  lastShownDay: string | null | undefined,
+  isPlusActive: boolean,
+  now = Date.now()
+): boolean {
+  if (isPlusActive) return false;
+  return lastShownDay !== localDayKey(now);
+}
+

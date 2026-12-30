@@ -50,6 +50,13 @@ import {
 } from '../utils/adminAuth';
 import { alerts, computeShares, DAY, fmt, itemShares, pairs, rupees, toPaise } from '../utils/ledger';
 import {
+  applyNavSnapshot,
+  isNavSnapshot,
+  navKey,
+  parentNav,
+  snapshotNav,
+} from '../utils/navigation';
+import {
   canResendOtp,
   DEFAULT_NOTIFICATION_PREFS,
   getResendRemainingSec,
@@ -294,10 +301,83 @@ let lastSyncedGroups: Record<string, Group> = {};
 const groupSyncQueues: Record<string, Promise<void>> = {};
 let authSubscribed = false;
 let hashSubscribed = false;
+let historySubscribed = false;
+let isApplyingPopstate = false;
+let lastHistoryKey = '';
+let pendingHistoryMode: 'push' | 'replace' = 'push';
+const HISTORY_STATE_KEY = 'evenlyNav';
 let lastExpenseSubmitAt = 0;
 let lastSettlementSubmitKey = '';
 let lastSettlementSubmitAt = 0;
 const listeners = new Set<() => void>();
+
+function syncBrowserHistory() {
+  if (!historySubscribed || isApplyingPopstate || typeof window === 'undefined') return;
+  const snap = snapshotNav(state.route);
+  const key = navKey(snap);
+  if (key === lastHistoryKey) {
+    pendingHistoryMode = 'push';
+    return;
+  }
+  const mode = pendingHistoryMode;
+  pendingHistoryMode = 'push';
+  lastHistoryKey = key;
+  try {
+    const nextState = { ...(window.history.state || {}), [HISTORY_STATE_KEY]: snap };
+    if (mode === 'replace') {
+      window.history.replaceState(nextState, '');
+    } else {
+      window.history.pushState(nextState, '');
+    }
+  } catch {
+    // ignore restricted history API environments
+  }
+}
+
+function handlePopState(ev: PopStateEvent) {
+  if (typeof window === 'undefined') return;
+
+  // Dismiss the daily Evenly Plus popup first before stepping back a screen.
+  if (state.route.showPlusPop) {
+    state = { ...state, route: { ...state.route, showPlusPop: false } };
+    try {
+      window.history.pushState(
+        { ...(window.history.state || {}), [HISTORY_STATE_KEY]: snapshotNav(state.route) },
+        ''
+      );
+    } catch {
+      // ignore
+    }
+    lastHistoryKey = navKey(snapshotNav(state.route));
+    isApplyingPopstate = true;
+    try {
+      emit(false);
+    } finally {
+      isApplyingPopstate = false;
+    }
+    return;
+  }
+
+  const rawSnap = (ev.state as Record<string, unknown> | null)?.[HISTORY_STATE_KEY];
+  const allowAdmin = effectiveIsAdmin();
+  const target = isNavSnapshot(rawSnap) ? rawSnap : parentNav(state.route);
+  if (!target) return;
+
+  const nextRoute = applyNavSnapshot(state.route, target, allowAdmin);
+  lastHistoryKey = navKey(snapshotNav(nextRoute));
+  isApplyingPopstate = true;
+  try {
+    state = {
+      ...state,
+      draft: nextRoute.sheet ? state.draft : null,
+      route: nextRoute,
+    };
+    scrollTop();
+    emit(true);
+  } finally {
+    isApplyingPopstate = false;
+  }
+}
 
 applyTheme(state.theme);
 
@@ -344,6 +424,7 @@ function emit(bumpEnter = false) {
       // ignore quota errors
     }
   }
+  syncBrowserHistory();
   listeners.forEach((fn) => fn());
 }
 
@@ -918,6 +999,21 @@ export async function bootStore() {
     readJoinHash();
   }
 
+  if (!historySubscribed && typeof window !== 'undefined') {
+    historySubscribed = true;
+    const initialSnap = snapshotNav(state.route);
+    lastHistoryKey = navKey(initialSnap);
+    try {
+      window.history.replaceState(
+        { ...(window.history.state || {}), [HISTORY_STATE_KEY]: initialSnap },
+        ''
+      );
+    } catch {
+      // ignore restricted history API environments
+    }
+    window.addEventListener('popstate', handlePopState);
+  }
+
   void fetchAiStatus().then((status) => {
     state = { ...state, aiAvailable: status.available };
     emit();
@@ -973,6 +1069,7 @@ export async function bootStore() {
           authChecked: true,
           route: { ...initialRoute, flash: event === 'SIGNED_OUT' ? 'Signed out safely.' : '' },
         };
+        pendingHistoryMode = 'replace';
         emit(true);
         return;
       }
@@ -1216,6 +1313,7 @@ export async function signOutAccount() {
     scoreboard: null,
     route: { ...initialRoute, flash: 'Signed out safely.' },
   };
+  pendingHistoryMode = 'replace';
   emit(true);
 }
 
@@ -2636,6 +2734,7 @@ export async function eraseAllData() {
       flash: supabase ? 'Your account data was erased and you were signed out.' : 'Your data was erased from this browser.',
     },
   };
+  pendingHistoryMode = 'replace';
   emit(true);
 }
 
