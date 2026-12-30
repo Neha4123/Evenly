@@ -43,24 +43,46 @@ if (!supabase) {
   isSupabaseConfigured = false;
 }
 
-let runtimeConfigPromise: Promise<boolean> | null = null;
+import { apiUrl } from './api';
+
+import { DEFAULT_INIT_TIMEOUT_MS } from '../utils/init';
+
+let runtimeConfigPromise: Promise<{ ok: boolean; configured: boolean; error?: unknown }> | null = null;
+let runtimeConfigConfirmed = false;
 
 /**
- * Falls back to `/api/config` when build-time VITE_SUPABASE_* variables were not
- * embedded in the static bundle (e.g. runtime secrets on a deployed host).
+ * Fetches `/api/config` from the backend (supporting slow Render cold starts).
+ * Unlike a cached forever boolean promise, failures reset the in-flight promise so
+ * clicking Retry genuinely re-attempts the request.
  */
-export async function loadRuntimeSupabaseConfig(): Promise<boolean> {
-  if (supabase && isSupabaseConfigured) return true;
-  if (typeof window === 'undefined') return false;
-  if (runtimeConfigPromise) return runtimeConfigPromise;
+export async function fetchBackendConfig(
+  opts: { force?: boolean; timeoutMs?: number } = {}
+): Promise<{ ok: boolean; configured: boolean; error?: unknown }> {
+  if (typeof window === 'undefined') {
+    return { ok: true, configured: Boolean(supabase && isSupabaseConfigured) };
+  }
+  if (!opts.force && runtimeConfigConfirmed) {
+    return { ok: true, configured: Boolean(supabase && isSupabaseConfigured) };
+  }
+  if (!opts.force && runtimeConfigPromise) {
+    return runtimeConfigPromise;
+  }
 
-  runtimeConfigPromise = (async () => {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
+  const run = (async (): Promise<{ ok: boolean; configured: boolean; error?: unknown }> => {
     try {
-      const res = await fetch('/api/config', {
+      const res = await fetch(apiUrl('/api/config'), {
         cache: 'no-store',
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        runtimeConfigPromise = null;
+        return {
+          ok: false,
+          configured: Boolean(supabase && isSupabaseConfigured),
+          error: { status: res.status, message: `Config check failed (${res.status})` },
+        };
+      }
       const body = (await res.json()) as {
         supabaseUrl?: string;
         supabasePublishableKey?: string;
@@ -68,24 +90,45 @@ export async function loadRuntimeSupabaseConfig(): Promise<boolean> {
         pushKey?: string;
         turnstileKey?: string;
       };
-      const url = typeof body.supabaseUrl === 'string' ? body.supabaseUrl.trim() : '';
-      const key =
-        typeof body.supabasePublishableKey === 'string' ? body.supabasePublishableKey.trim() : '';
-      const client = buildClient(url, key);
-      if (!client) return false;
-
-      SUPABASE_URL = url;
-      SUPABASE_PUBLISHABLE_KEY = key;
       if (typeof body.aiEnabled === 'boolean') AI_ENABLED = body.aiEnabled;
       if (typeof body.pushKey === 'string') PUSH_KEY = body.pushKey.trim();
       if (typeof body.turnstileKey === 'string') TURNSTILE_KEY = body.turnstileKey.trim();
-      supabase = client;
-      isSupabaseConfigured = true;
-      return true;
-    } catch {
-      return false;
+
+      if (!supabase || !isSupabaseConfigured) {
+        const url = typeof body.supabaseUrl === 'string' ? body.supabaseUrl.trim() : '';
+        const key =
+          typeof body.supabasePublishableKey === 'string' ? body.supabasePublishableKey.trim() : '';
+        const client = buildClient(url, key);
+        if (client) {
+          SUPABASE_URL = url;
+          SUPABASE_PUBLISHABLE_KEY = key;
+          supabase = client;
+          isSupabaseConfigured = true;
+        }
+      }
+
+      runtimeConfigConfirmed = true;
+      return { ok: true, configured: Boolean(supabase && isSupabaseConfigured) };
+    } catch (err) {
+      runtimeConfigPromise = null;
+      return {
+        ok: false,
+        configured: Boolean(supabase && isSupabaseConfigured),
+        error: err,
+      };
     }
   })();
 
-  return runtimeConfigPromise;
+  runtimeConfigPromise = run;
+  return run;
+}
+
+/**
+ * Falls back to `/api/config` when build-time VITE_SUPABASE_* variables were not
+ * embedded in the static bundle (e.g. runtime secrets on a deployed host).
+ */
+export async function loadRuntimeSupabaseConfig(): Promise<boolean> {
+  if (supabase && isSupabaseConfigured) return true;
+  const res = await fetchBackendConfig();
+  return res.ok && res.configured;
 }

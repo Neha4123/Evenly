@@ -922,7 +922,7 @@ begin
                set status = 'rejected', rejected_at = v_now, note = v_note
              where group_id = p_group and id = v_id;
           end if;
-        elsif v_existing_st.status = 'confirmed' and v_status = 'claimed' then
+        elsif v_existing_st.status = 'confirmed' and v_status in ('claimed', 'rejected') then
           if v_me <> v_existing_st.to_member then
             raise exception 'Only the recipient can undo a confirmation';
           end if;
@@ -930,7 +930,13 @@ begin
             raise exception 'Confirmation can only be undone within 1 hour';
           end if;
           update public.settlements
-             set status = 'claimed', confirmed_at = null, undone_at = v_now, age_days = null, within7 = null, note = v_note
+             set status = v_status,
+                 confirmed_at = null,
+                 undone_at = v_now,
+                 rejected_at = case when v_status = 'rejected' then v_now else null end,
+                 age_days = null,
+                 within7 = null,
+                 note = v_note
            where group_id = p_group and id = v_id;
         else
           raise exception 'Unauthorized settlement status transition';

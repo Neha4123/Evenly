@@ -1,3 +1,5 @@
+import { apiUrl } from './api';
+import { DEFAULT_INIT_TIMEOUT_MS } from '../utils/init';
 import type { Group, PairSummary, ToneKey } from '../types/evenly';
 import { fmt, pairs } from '../utils/ledger';
 import { supabase } from './supabase';
@@ -16,8 +18,10 @@ export interface ParsedExpenseDraft {
 }
 
 export interface AiStatus {
+  ok: boolean;
   available: boolean;
   authRequired: boolean;
+  error?: unknown;
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -30,23 +34,34 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-export async function fetchAiStatus(): Promise<AiStatus> {
+export async function fetchAiStatus(timeoutMs = DEFAULT_INIT_TIMEOUT_MS): Promise<AiStatus> {
   try {
-    const res = await fetch('/api/ai/status', { signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return { available: false, authRequired: false };
+    const res = await fetch(apiUrl('/api/ai/status'), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        available: false,
+        authRequired: false,
+        error: { status: res.status, message: `AI status failed (${res.status})` },
+      };
+    }
     const body = (await res.json()) as Partial<AiStatus>;
     return {
+      ok: true,
       available: Boolean(body.available),
       authRequired: Boolean(body.authRequired),
     };
-  } catch {
-    return { available: false, authRequired: false };
+  } catch (err) {
+    return { ok: false, available: false, authRequired: false, error: err };
   }
 }
 
 async function postAi<T>(endpoint: string, payload: Record<string, unknown>, timeoutMs = 65000): Promise<T> {
   const headers = await getAuthHeaders();
-  const res = await fetch(endpoint, {
+  const res = await fetch(apiUrl(endpoint), {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),

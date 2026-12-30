@@ -142,6 +142,11 @@ export function waUrl(phone: string, text: string): string {
   return `https://wa.me/${cleaned}?text=${encodeURIComponent(safeText)}`;
 }
 
+export function waShareUrl(text: string): string {
+  const safeText = String(text || '').slice(0, 1500);
+  return `https://wa.me/?text=${encodeURIComponent(safeText)}`;
+}
+
 export function upiUrl(upi: string, name: string, amountPaise: number, note: string): string {
   const cleanUpi = String(upi || '').trim();
   if (!cleanUpi || checkUpi(cleanUpi)) return '';

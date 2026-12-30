@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  checkUpi,
+  formatCode,
+  isValidEmail,
+  isValidIsoDate,
+  normalizeCode,
+  sanitizeText,
+  upiUrl,
+  waShareUrl,
+  waUrl,
+} from './format';
+
+test('waShareUrl builds universal WhatsApp share link with encoded message', () => {
+  const href = waShareUrl('Join Goa Trip: https://evenly.example/#join=ABCD2345');
+  assert.ok(href.startsWith('https://wa.me/?text='));
+  assert.ok(href.includes(encodeURIComponent('Join Goa Trip: https://evenly.example/#join=ABCD2345')));
+});
+
+test('waUrl formats Indian 10-digit numbers with +91 prefix and rejects invalid phones', () => {
+  assert.equal(waUrl('98765 43210', 'Hi'), 'https://wa.me/919876543210?text=Hi');
+  assert.equal(waUrl('', 'Hi'), '');
+  assert.equal(waUrl('123', 'Hi'), '');
+});
+
+test('upiUrl validates UPI format, amount range, and INR currency', () => {
+  const link = upiUrl('asha@okaxis', 'Asha', 125000, 'Evenly - Goa');
+  assert.ok(link.startsWith('upi://pay?'));
+  assert.ok(link.includes('pa=asha%40okaxis'));
+  assert.ok(link.includes('am=1250'));
+  assert.ok(link.includes('cu=INR'));
+  assert.equal(upiUrl('bad upi', 'Asha', 125000, 'Note'), '');
+  assert.equal(upiUrl('asha@okaxis', 'Asha', 0, 'Note'), '');
+});
+
+test('checkUpi, formatCode, normalizeCode, and validation helpers behave cleanly', () => {
+  assert.equal(checkUpi('asha.m@oksbi'), '');
+  assert.notEqual(checkUpi('invalid upi'), '');
+  assert.equal(formatCode('ab-cd 2345'), 'ABCD-2345');
+  assert.equal(normalizeCode('ab-cd 2345'), 'ABCD2345');
+  assert.equal(isValidEmail('asha@example.com'), true);
+  assert.equal(isValidEmail('bad@email'), false);
+  assert.equal(isValidIsoDate('2026-12-30'), true);
+  assert.equal(isValidIsoDate('2026-02-30'), false);
+  assert.equal(sanitizeText('  hello\x00world  ', 10), 'hello worl');
+});

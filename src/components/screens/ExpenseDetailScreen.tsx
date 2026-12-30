@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   cancelExpense,
   closeSheet,
@@ -22,7 +23,7 @@ const MODE_LABELS: Record<string, string> = {
 };
 
 export function ExpenseDetailScreen({ groupId, expenseId }: { groupId: string; expenseId: string }) {
-  const { data } = useStore();
+  const { data, userId } = useStore();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -45,6 +46,8 @@ export function ExpenseDetailScreen({ groupId, expenseId }: { groupId: string; e
   const me = meOf(group);
   const payer = memberOf(group, exp.paidBy);
   const adder = memberOf(group, exp.by || exp.paidBy);
+  const isOwner = !isSupabaseConfigured || !userId || !group.owner || group.owner === userId;
+  const canManage = isOwner || exp.paidBy === me || adder.id === me;
   const isShared = group.members.filter((m) => m.uid).length > 1;
   const myDisputed = Boolean(exp.disputed?.[me]);
   const hasMyShare = Boolean(exp.shares[me]);
@@ -142,75 +145,83 @@ export function ExpenseDetailScreen({ groupId, expenseId }: { groupId: string; e
             </button>
           ) : null}
 
-          <button
-            type="button"
-            className="btn wide"
-            onClick={() => openExpenseSheet(group.id, exp.id)}
-          >
-            Edit this expense
-          </button>
+          {canManage ? (
+            <>
+              <button
+                type="button"
+                className="btn wide"
+                onClick={() => openExpenseSheet(group.id, exp.id)}
+              >
+                Edit this expense
+              </button>
 
-          {!confirmCancel ? (
-            <button
-              type="button"
-              className="btn ghost wide"
-              onClick={() => setConfirmCancel(true)}
-            >
-              Cancel this expense
-            </button>
-          ) : (
-            <div className="panel">
-              <p className="small">
-                Cancelling keeps a record in history and removes it from everyone’s balance.
-              </p>
-              <div className="acts">
+              {!confirmCancel ? (
                 <button
                   type="button"
-                  className="btn sm"
-                  onClick={() => cancelExpense(group.id, exp.id)}
+                  className="btn ghost wide"
+                  onClick={() => setConfirmCancel(true)}
                 >
-                  Yes, cancel expense
+                  Cancel this expense
                 </button>
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  onClick={() => setConfirmCancel(false)}
-                >
-                  Keep it
-                </button>
-              </div>
-            </div>
-          )}
+              ) : (
+                <div className="panel">
+                  <p className="small">
+                    Cancelling keeps a record in history and removes it from everyone’s balance.
+                  </p>
+                  <div className="acts">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => cancelExpense(group.id, exp.id)}
+                    >
+                      Yes, cancel expense
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => setConfirmCancel(false)}
+                    >
+                      Keep it
+                    </button>
+                  </div>
+                </div>
+              )}
 
-          {!confirmDelete ? (
-            <button
-              type="button"
-              className="link small owe"
-              onClick={() => setConfirmDelete(true)}
-            >
-              Remove this expense permanently
-            </button>
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  className="link small owe"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Remove this expense permanently
+                </button>
+              ) : (
+                <div className="panel">
+                  <p className="small owe">This removes the expense from the group immediately.</p>
+                  <div className="acts">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      style={{ background: 'var(--owe)', borderColor: 'var(--owe)', color: '#fff' }}
+                      onClick={() => deleteExpense(group.id, exp.id)}
+                    >
+                      Remove permanently
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
-            <div className="panel">
-              <p className="small owe">This removes the expense from the group immediately.</p>
-              <div className="acts">
-                <button
-                  type="button"
-                  className="btn sm"
-                  style={{ background: 'var(--owe)', borderColor: 'var(--owe)', color: '#fff' }}
-                  onClick={() => deleteExpense(group.id, exp.id)}
-                >
-                  Remove permanently
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  onClick={() => setConfirmDelete(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+            <p className="small muted">
+              Only the person who added or paid this expense (or the group owner) can edit or cancel it.
+            </p>
           )}
         </div>
       ) : null}

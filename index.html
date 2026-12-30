@@ -14,10 +14,37 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='8' fill='%23176B50'/%3E%3Cpath d='M15 15V5a10 10 0 0 1 8.66 15z' fill='%23fff'/%3E%3Cpath d='M15 15l8.66 5a10 10 0 0 1-17.32 0z' fill='%23DCEBE1'/%3E%3Cpath d='M15 15l-8.66 5A10 10 0 0 1 15 5z' fill='%239FCDB8'/%3E%3C/svg%3E"
     />
+    <style>
+      .preboot{min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:#f7f7f2;color:#252c29;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+      .preboot-b{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+      .preboot-logo{width:52px;height:52px;display:block}
+      .preboot-logo rect{fill:#176b50}.preboot-logo .s1,.preboot-logo .s2,.preboot-logo .s3{fill:#fff}.preboot-logo .s2{opacity:.78}.preboot-logo .s3{opacity:.56}.preboot-logo .cut{fill:none;stroke:#176b50;stroke-width:1.6px;stroke-linecap:round}
+      .preboot-spin{width:24px;height:24px;border-radius:50%;border:2.5px solid #e3e6de;border-top-color:#176b50;animation:preboot-spin .85s linear infinite}
+      .preboot-t{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+      @keyframes preboot-spin{to{transform:rotate(360deg)}}
+      @media (prefers-color-scheme:dark){
+        .preboot{background:#151a18;color:#ecf1ee}
+        .preboot-logo rect{fill:#5dbb98}.preboot-logo .s1,.preboot-logo .s2,.preboot-logo .s3{fill:#0c1f18}.preboot-logo .cut{stroke:#5dbb98}
+        .preboot-spin{border-color:#2e3733;border-top-color:#5dbb98}
+      }
+      @media (prefers-reduced-motion:reduce){.preboot-spin{animation:none}}
+    </style>
   </head>
   <body>
     <div id="root">
-      <div class="wrap"><p class="card muted" style="margin-top: 80px">Opening Evenly…</p></div>
+      <div class="preboot" role="status" aria-live="polite" aria-label="Getting everything even...">
+        <div class="preboot-b">
+          <svg class="preboot-logo" viewBox="0 0 30 30" aria-hidden="true">
+            <rect width="30" height="30" rx="8" />
+            <path class="s1" d="M15 15V5a10 10 0 0 1 8.66 15z" />
+            <path class="s2" d="M15 15l8.66 5a10 10 0 0 1-17.32 0z" />
+            <path class="s3" d="M15 15l-8.66 5A10 10 0 0 1 15 5z" />
+            <path class="cut" d="M15 15V5M15 15l8.66 5M15 15l-8.66 5" />
+          </svg>
+          <span class="preboot-spin" aria-hidden="true"></span>
+          <p class="preboot-t">Getting everything even...</p>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -434,3 +434,108 @@
   color:#fff;
   font-weight:700;
 }
+
+/* Cursor-following background glow */
+:root{
+  --cursor-glow-bg:radial-gradient(circle, rgba(23, 107, 80, 0.42) 0%, rgba(23, 107, 80, 0.24) 30%, rgba(23, 107, 80, 0.09) 56%, transparent 76%);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]){
+    --cursor-glow-bg:radial-gradient(circle, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.045) 56%, transparent 76%);
+  }
+}
+:root[data-theme=dark]{
+  --cursor-glow-bg:radial-gradient(circle, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.045) 56%, transparent 76%);
+}
+.cursor-glow-bg{
+  position:fixed;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:-1;
+}
+.cursor-glow-orb{
+  position:absolute;
+  top:0;
+  left:0;
+  width:680px;
+  height:680px;
+  margin:-340px 0 0 -340px;
+  border-radius:50%;
+  background:var(--cursor-glow-bg);
+  filter:blur(22px);
+  opacity:0;
+  pointer-events:none;
+  will-change:transform, opacity;
+  transition:opacity .35s ease;
+}
+@media (prefers-reduced-motion:reduce), (hover:none), (pointer:coarse){
+  .cursor-glow-bg{
+    display:none !important;
+  }
+}
+
+/* Minimal branded initialization loading & error screens */
+@keyframes init-spin{
+  to{
+    transform:rotate(360deg);
+  }
+}
+.init-screen{
+  min-height:100dvh;
+  width:100%;
+  display:grid;
+  place-items:center;
+  padding:24px 16px;
+}
+.init-brand{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:16px;
+  text-align:center;
+}
+.init-logo-wrap{
+  display:grid;
+  place-items:center;
+}
+.init-logo-wrap .logo{
+  width:52px;
+  height:52px;
+}
+.init-spinner{
+  width:24px;
+  height:24px;
+  border-radius:50%;
+  border:2.5px solid var(--line);
+  border-top-color:var(--accent);
+  animation:init-spin .85s linear infinite;
+}
+.init-text{
+  margin:0;
+  font-family:var(--display);
+  font-size:15.5px;
+  font-weight:700;
+  letter-spacing:-.01em;
+  color:var(--ink);
+  white-space:nowrap;
+}
+@media (max-width:359px){
+  .init-text{
+    white-space:normal;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .init-spinner{
+    animation:none!important;
+    border-top-color:var(--accent);
+    border-right-color:var(--accent);
+  }
+}
+.init-error-card{
+  width:min(400px,100%);
+  padding:24px 20px;
+}
+
+

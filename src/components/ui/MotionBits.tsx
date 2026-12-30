@@ -700,6 +700,100 @@ export function AuroraBg() {
   );
 }
 
+/* ---------------- CursorGlowBg ---------------- */
+export function CursorGlowBg() {
+  const orbRef = useRef<HTMLSpanElement>(null);
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const fineHoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    const syncEnabled = () => {
+      setEnabled(fineHoverQuery.matches && !reducedQuery.matches);
+    };
+    syncEnabled();
+
+    fineHoverQuery.addEventListener?.('change', syncEnabled);
+    reducedQuery.addEventListener?.('change', syncEnabled);
+    return () => {
+      fineHoverQuery.removeEventListener?.('change', syncEnabled);
+      reducedQuery.removeEventListener?.('change', syncEnabled);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const orb = orbRef.current;
+    if (!orb) return;
+
+    let rafId: number | null = null;
+    let hasPos = false;
+    const target = { x: 0, y: 0 };
+    const current = { x: 0, y: 0 };
+
+    const paint = () => {
+      orb.style.transform = `translate3d(${current.x.toFixed(1)}px, ${current.y.toFixed(1)}px, 0)`;
+    };
+
+    const tick = () => {
+      const dx = target.x - current.x;
+      const dy = target.y - current.y;
+      if (Math.hypot(dx, dy) < 0.4) {
+        current.x = target.x;
+        current.y = target.y;
+        paint();
+        rafId = null;
+        return;
+      }
+      current.x += dx * 0.14;
+      current.y += dy * 0.14;
+      paint();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      target.x = e.clientX;
+      target.y = e.clientY;
+      if (!hasPos) {
+        hasPos = true;
+        current.x = e.clientX;
+        current.y = e.clientY;
+        paint();
+      }
+      orb.style.opacity = '1';
+      if (rafId === null) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const hideGlow = () => {
+      orb.style.opacity = '0';
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.addEventListener('mouseleave', hideGlow);
+    window.addEventListener('blur', hideGlow);
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('mouseleave', hideGlow);
+      window.removeEventListener('blur', hideGlow);
+    };
+  }, [enabled]);
+
+  if (typeof document === 'undefined' || !enabled) return null;
+  return createPortal(
+    <div className="cursor-glow-bg" aria-hidden="true">
+      <span ref={orbRef} className="cursor-glow-orb" />
+    </div>,
+    document.body
+  );
+}
+
 /* ---------------- TextType ---------------- */
 export function TextType({
   text,

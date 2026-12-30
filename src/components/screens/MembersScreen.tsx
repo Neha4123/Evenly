@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   addMember,
   closeSheet,
   deleteGroup,
+  leaveGroup,
   meOf,
   regenerateInvite,
   removeMember,
@@ -11,12 +13,12 @@ import {
   updateMember,
   useStore,
 } from '../../store/evenlyStore';
-import { formatCode, fmtDate } from '../../utils/format';
+import { formatCode, fmtDate, waShareUrl } from '../../utils/format';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { Card, CopyButton, FieldError, SectionTitle, Title } from '../ui/Shared';
 
 export function MembersScreen({ groupId }: { groupId: string }) {
-  const { data } = useStore();
+  const { data, userId } = useStore();
   const group = data.groups.find((g) => g.id === groupId);
   const [groupName, setGroupName] = useState(group?.name || '');
   const [newName, setNewName] = useState('');
@@ -30,12 +32,21 @@ export function MembersScreen({ groupId }: { groupId: string }) {
   const [editAvatar, setEditAvatar] = useState(0);
   const [editErr, setEditErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaveErr, setLeaveErr] = useState('');
 
   if (!group) return null;
   const me = meOf(group);
+  const isOwner = !isSupabaseConfigured || !userId || !group.owner || group.owner === userId;
   const inviteLink =
     typeof window !== 'undefined' && group.code
-      ? `${window.location.origin}${window.location.pathname}#join=${group.code}`
+      ? `${window.location.origin}/#join=${group.code}`
+      : '';
+  const waInviteHref =
+    group.code && inviteLink
+      ? waShareUrl(
+          `Join our Evenly group “${group.name}” with invite code ${formatCode(group.code)}: ${inviteLink}`
+        )
       : '';
 
   return (
@@ -49,24 +60,26 @@ export function MembersScreen({ groupId }: { groupId: string }) {
         </button>
       </div>
 
-      <Card className="stack">
-        <div className="lab">Rename group</div>
-        <div className="askrow">
-          <input
-            type="text"
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
-            aria-label="Group name"
-          />
-          <button
-            type="button"
-            className="btn ghost sm"
-            onClick={() => renameGroup(group.id, groupName)}
-          >
-            Save
-          </button>
-        </div>
-      </Card>
+      {isOwner ? (
+        <Card className="stack">
+          <div className="lab">Rename group</div>
+          <div className="askrow">
+            <input
+              type="text"
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              aria-label="Group name"
+            />
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => renameGroup(group.id, groupName)}
+            >
+              Save
+            </button>
+          </div>
+        </Card>
+      ) : null}
 
       <Card className="stack">
         <SectionTitle>Members ({group.members.length})</SectionTitle>
@@ -74,6 +87,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
           {group.members.map((m) => {
             const isMe = m.id === me;
             const isEditing = editingId === m.id;
+            const canEditMember = !isMe && (!m.uid || isOwner);
             return (
               <div key={m.id} className="item">
                 <div className="line" style={{ alignItems: 'center' }}>
@@ -90,7 +104,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                       </div>
                     </div>
                   </div>
-                  {!isMe ? (
+                  {canEditMember ? (
                     <button
                       type="button"
                       className="link small"
@@ -224,20 +238,36 @@ export function MembersScreen({ groupId }: { groupId: string }) {
             </p>
             <div className="acts">
               <CopyButton text={inviteLink} label="Copy invite link" className="btn sm" />
-              <button type="button" className="btn ghost sm" onClick={() => regenerateInvite(group.id)}>
-                New code
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => toggleInvite(group.id, false)}>
-                Pause invite
-              </button>
+              {waInviteHref ? (
+                <a
+                  className="btn ghost sm"
+                  href={waInviteHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Share on WhatsApp
+                </a>
+              ) : null}
+              {isOwner ? (
+                <>
+                  <button type="button" className="btn ghost sm" onClick={() => regenerateInvite(group.id)}>
+                    New code
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => toggleInvite(group.id, false)}>
+                    Pause invite
+                  </button>
+                </>
+              ) : null}
             </div>
           </>
         ) : (
           <div className="acts">
             <p className="small muted">Invite link is paused.</p>
-            <button type="button" className="btn sm" onClick={() => toggleInvite(group.id, true)}>
-              Turn on invite link
-            </button>
+            {isOwner ? (
+              <button type="button" className="btn sm" onClick={() => toggleInvite(group.id, true)}>
+                Turn on invite link
+              </button>
+            ) : null}
           </div>
         )}
       </Card>
@@ -262,30 +292,66 @@ export function MembersScreen({ groupId }: { groupId: string }) {
         </Card>
       ) : null}
 
-      <Card className="stack">
-        {!confirmDel ? (
-          <button type="button" className="link owe" onClick={() => setConfirmDel(true)}>
-            Delete this group
-          </button>
-        ) : (
-          <div className="stack" style={{ gap: 8 }}>
-            <p className="small owe">Delete “{group.name}” and all of its expenses and settlements?</p>
-            <div className="acts">
-              <button
-                type="button"
-                className="btn sm"
-                style={{ background: 'var(--owe)', borderColor: 'var(--owe)', color: '#fff' }}
-                onClick={() => deleteGroup(group.id)}
-              >
-                Delete group
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => setConfirmDel(false)}>
-                Cancel
-              </button>
+      {isOwner ? (
+        <Card className="stack">
+          {!confirmDel ? (
+            <button type="button" className="link owe" onClick={() => setConfirmDel(true)}>
+              Delete this group
+            </button>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              <p className="small owe">Delete “{group.name}” and all of its expenses and settlements?</p>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="btn sm"
+                  style={{ background: 'var(--owe)', borderColor: 'var(--owe)', color: '#fff' }}
+                  onClick={() => deleteGroup(group.id)}
+                >
+                  Delete group
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => setConfirmDel(false)}>
+                  Cancel
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-      </Card>
+          )}
+        </Card>
+      ) : (
+        <Card className="stack">
+          <FieldError message={leaveErr} />
+          {!confirmLeave ? (
+            <button type="button" className="link owe" onClick={() => setConfirmLeave(true)}>
+              Leave this group
+            </button>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              <p className="small owe">
+                Leave “{group.name}”? Make sure all pending payment confirmations are resolved first.
+              </p>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="btn sm"
+                  style={{ background: 'var(--owe)', borderColor: 'var(--owe)', color: '#fff' }}
+                  onClick={async () => {
+                    const err = await leaveGroup(group.id);
+                    if (err) {
+                      setLeaveErr(err);
+                      setConfirmLeave(false);
+                    }
+                  }}
+                >
+                  Yes, leave group
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => setConfirmLeave(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

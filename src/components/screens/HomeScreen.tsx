@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import {
+  answerJoinRequest,
   getAllOpenPairs,
   meOf,
   navTo,
@@ -188,8 +189,8 @@ export function HomeScreen() {
 
       <JoinRequestsBanner
         requests={requests}
-        onAccept={() => setRoute({ flash: 'Accepted join request.' })}
-        onDecline={() => setRoute({ flash: 'Declined join request.' })}
+        onAccept={(r) => void answerJoinRequest(r.id, true)}
+        onDecline={(r) => void answerJoinRequest(r.id, false)}
       />
 
       {isAnonymous ? (

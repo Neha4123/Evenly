@@ -5,6 +5,7 @@ import {
   getSignupDraft,
   openAuthMode,
   openDoc,
+  openJoinInviteRoute,
   resendEmailOtp,
   sendPasswordReset,
   setRoute,
@@ -18,8 +19,10 @@ import {
 } from '../../store/evenlyStore';
 import { AVATARS } from '../../utils/avatarsData';
 import { TERMS_DATE } from '../../utils/constants';
+import { formatCode } from '../../utils/format';
 import {
   CONSENT_REQUIRED_ERROR,
+  hasCurrentConsent,
   PRIVACY_VERSION,
   TERMS_VERSION,
   validateSignupConsent,
@@ -55,14 +58,18 @@ function AuthLogoHeader() {
 }
 
 export function OnboardingScreen() {
-  const { data, route, pendingOtpEmail, otpSentAt } = useStore();
+  const { data, route, pendingOtpEmail, otpSentAt, userId, consentRecord } = useStore();
   const initialDraft = getSignupDraft();
+  const alreadyConsented =
+    initialDraft.legalAccepted ||
+    hasCurrentConsent(consentRecord) ||
+    Boolean(data.profile.agreed);
   const [name, setName] = useState(initialDraft.name || data.profile.name || '');
   const [phone, setPhone] = useState(data.profile.phone || '');
   const [upi, setUpi] = useState(data.profile.upi || '');
   const [avatarK, setAvatarK] = useState(data.profile.avatar.k ?? 10);
-  const [privacy, setPrivacy] = useState(initialDraft.legalAccepted);
-  const [terms, setTerms] = useState(initialDraft.legalAccepted);
+  const [privacy, setPrivacy] = useState(alreadyConsented);
+  const [terms, setTerms] = useState(alreadyConsented);
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,6 +128,18 @@ export function OnboardingScreen() {
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [route.authMode, otpSentAt]);
+
+  useEffect(() => {
+    if (hasCurrentConsent(consentRecord) || Boolean(data.profile.agreed)) {
+      setPrivacy(true);
+      setTerms(true);
+    }
+  }, [consentRecord, data.profile.agreed]);
+
+  useEffect(() => {
+    if (!name && data.profile.name) setName(data.profile.name);
+    if (!phone && data.profile.phone) setPhone(data.profile.phone);
+  }, [data.profile.name, data.profile.phone]);
 
   useEffect(() => {
     if (route.authMode === 'verify_otp') {
@@ -567,6 +586,8 @@ export function OnboardingScreen() {
     );
   }
 
+  const effectiveStep = Boolean(userId) && route.step === 0 ? 1 : route.step;
+
   return (
     <div className="stack">
       <AuroraBg />
@@ -577,13 +598,13 @@ export function OnboardingScreen() {
         </div>
       </div>
 
-      <div className="steps" aria-label={`Step ${route.step + 1} of 3`}>
+      <div className="steps" aria-label={`Step ${effectiveStep + 1} of 3`}>
         {[0, 1, 2].map((s) => (
-          <i key={s} className={s <= route.step ? 'on' : ''} />
+          <i key={s} className={s <= effectiveStep ? 'on' : ''} />
         ))}
       </div>
 
-      {route.step === 0 ? (
+      {effectiveStep === 0 ? (
         <div className="stack">
           <Title text="Settle shared bills in 7 days — without chasing friends." />
           <p className="muted" style={{ marginTop: -4 }}>
@@ -621,7 +642,7 @@ export function OnboardingScreen() {
               type="button"
               className="btn wide"
               onClick={() => {
-                if (isSupabaseConfigured) {
+                if (isSupabaseConfigured && !userId) {
                   openAuthMode('signup');
                 } else {
                   setRoute({ step: 1 });
@@ -642,7 +663,7 @@ export function OnboardingScreen() {
           </button>
           <DocLinks onOpen={(d) => openDoc(d)} />
         </div>
-      ) : route.step === 1 ? (
+      ) : effectiveStep === 1 ? (
         <Card className="stack">
           <Title text="Set up your profile" focus={false} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -732,6 +753,12 @@ export function OnboardingScreen() {
       ) : (
         <Card className="stack">
           <Title text="Create your first group" focus={false} />
+          {route.joinCode ? (
+            <div className="banner">
+              <strong>Invite code {formatCode(route.joinCode)}</strong> is ready — skip creating your own
+              group below to join your friend’s group directly.
+            </div>
+          ) : null}
           <div className="field">
             <label htmlFor="ob-grp">Group name</label>
             <input
@@ -750,12 +777,18 @@ export function OnboardingScreen() {
               updateProfile({ onboarded: true });
               if (groupName.trim()) {
                 createGroup(groupName, friends);
+              } else if (route.joinCode) {
+                openJoinInviteRoute();
               } else {
                 setRoute({ tab: 'home', step: 0 }, { replace: true });
               }
             }}
           >
-            {groupName.trim() ? 'Create group & start' : 'Skip for now'}
+            {groupName.trim()
+              ? 'Create group & start'
+              : route.joinCode
+                ? 'Skip & join invited group'
+                : 'Skip for now'}
           </button>
         </Card>
       )}

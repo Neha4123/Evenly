@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createSampleData } from '../../data/sampleData';
 import { generateAiReminder, scanBillWithAi } from '../../lib/ai';
 import { saveItemizedReceiptExpense, useStore } from '../../store/evenlyStore';
@@ -115,6 +115,13 @@ export function PlusFeaturesLab({
     }
     if (file.size > MAX_FILE_BYTES) {
       setScanMsg({ kind: 'err', text: 'Please use a receipt photo under 3.5 MB.' });
+      return;
+    }
+    if (!aiAvailable) {
+      setScanMsg({
+        kind: 'err',
+        text: 'Sign in with live server AI enabled to scan receipt photos, or enter items manually below.',
+      });
       return;
     }
     setScanBusy(true);
@@ -303,6 +310,14 @@ export function PlusFeaturesLab({
       })
     );
   };
+
+  useEffect(() => {
+    if (!remindCandidates.some((c) => c.key === remindKey)) {
+      const nextCand = remindCandidates[0];
+      setRemindKey(nextCand.key);
+      rebuildLocalReminder(nextCand, tone);
+    }
+  }, [remindCandidates, remindKey]);
 
   const handleGenerateAiReminder = async () => {
     if (!unlocked) {

@@ -202,6 +202,14 @@ export function Modal({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div
       className="pop"
@@ -891,13 +899,21 @@ export function BalanceRow({
   const other = memberOf(group, pair.other);
   const [open, setOpen] = useState(defaultExpanded);
   const [panel, setPanel] = useState<null | 'pay' | 'receive' | 'reject'>(null);
-  const [amt, setAmt] = useState(String(Math.abs(pair.net) / 100 || ''));
+  const remainingToPayPaise =
+    pair.net < 0 ? Math.max(0, Math.abs(pair.net) - pair.outClaim) : 0;
+  const defaultAmtPaise =
+    pair.net < 0
+      ? remainingToPayPaise > 0
+        ? remainingToPayPaise
+        : Math.abs(pair.net)
+      : pair.net;
+  const [amt, setAmt] = useState(defaultAmtPaise ? String(defaultAmtPaise / 100) : '');
   const [note, setNote] = useState('');
   const [rejectId, setRejectId] = useState('');
 
   useEffect(() => {
-    setAmt(pair.net ? String(Math.abs(pair.net) / 100) : '');
-  }, [pair.net]);
+    setAmt(defaultAmtPaise ? String(defaultAmtPaise / 100) : '');
+  }, [pair.net, pair.outClaim]);
 
   const inClaims = group.settlements.filter(
     (s) => s.status === 'claimed' && s.from === pair.other && s.to === me
@@ -1091,6 +1107,11 @@ export function BalanceRow({
               <span className="muted">Pay to UPI: <strong>{other.upi}</strong></span>
               <CopyButton text={other.upi} label="Copy UPI" />
             </div>
+          ) : null}
+          {pair.outClaim > 0 ? (
+            <p className="small muted">
+              Note: {fmt(pair.outClaim)} is already waiting for {other.name}’s confirmation.
+            </p>
           ) : null}
           <p className="small muted">
             Evenly never holds or transfers money. Pay outside Evenly first, then mark it paid so {other.name} can confirm.

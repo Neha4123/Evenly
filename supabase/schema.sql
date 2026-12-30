@@ -42,9 +42,11 @@ create table if not exists public.test_accounts (
 );
 
 create table if not exists public.private_docs (
-  user_id uuid primary key references auth.users(id) on delete cascade,
-  profile jsonb not null default '{}'::jsonb,
-  updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint
+  user_id uuid not null references auth.users(id) on delete cascade,
+  doc_id text not null default 'profile',
+  data jsonb not null default '{}'::jsonb,
+  updated_at text not null default (now()::text),
+  primary key (user_id, doc_id)
 );
 
 create table if not exists public.groups (
@@ -897,6 +899,9 @@ begin
 
       select * into v_existing_exp from public.expenses where group_id = p_group and id = v_id for update;
       if found then
+        if v_me not in (v_existing_exp.paid_by, v_existing_exp.added_by) and v_owner <> v_uid then
+          raise exception 'Only the person who added or paid this expense can change it';
+        end if;
         if (v_op ? 'ver') and coalesce(v_existing_exp.edited_at, 0) <> coalesce((v_op->>'ver')::bigint, 0) then
           raise exception 'Conflict: expense was updated by someone else';
         end if;
@@ -999,8 +1004,8 @@ begin
       if not found then
         continue;
       end if;
-      if v_existing_exp.added_by <> v_me and v_owner <> v_uid then
-        raise exception 'Only the person who added this expense or the group owner can delete it';
+      if v_me not in (v_existing_exp.paid_by, v_existing_exp.added_by) and v_owner <> v_uid then
+        raise exception 'Only the person who added or paid this expense can delete it';
       end if;
       insert into public.notices (group_id, at, by_member, what, description, was)
       values (p_group, v_now, v_me, 'expense_deleted', v_existing_exp.description, v_existing_exp.amount);
@@ -1060,7 +1065,7 @@ begin
                set status = 'rejected', rejected_at = v_now, note = v_note
              where group_id = p_group and id = v_id;
           end if;
-        elsif v_existing_st.status = 'confirmed' and v_status = 'claimed' then
+        elsif v_existing_st.status = 'confirmed' and v_status in ('claimed', 'rejected') then
           if v_me <> v_existing_st.to_member then
             raise exception 'Only the recipient can undo a confirmation';
           end if;
@@ -1068,7 +1073,13 @@ begin
             raise exception 'Confirmation can only be undone within 1 hour';
           end if;
           update public.settlements
-             set status = 'claimed', confirmed_at = null, undone_at = v_now, age_days = null, within7 = null, note = v_note
+             set status = v_status,
+                 confirmed_at = null,
+                 undone_at = v_now,
+                 rejected_at = case when v_status = 'rejected' then v_now else null end,
+                 age_days = null,
+                 within7 = null,
+                 note = v_note
            where group_id = p_group and id = v_id;
         else
           raise exception 'Unauthorized settlement status transition';

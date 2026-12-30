@@ -16,7 +16,8 @@ import { PlusScreen } from './components/screens/PlusScreen';
 import { ProfileScreen } from './components/screens/ProfileScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { SettlementsScreen } from './components/screens/SettlementsScreen';
-import { ClickSpark, ShimmerBlock } from './components/ui/MotionBits';
+import { InitErrorScreen, LoadingScreen } from './components/ui/LoadingScreen';
+import { ClickSpark, CursorGlowBg } from './components/ui/MotionBits';
 import { Icon, LogoMark } from './components/ui/Shared';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
@@ -30,6 +31,7 @@ import {
   openAlerts,
   openAssistant,
   performUndo,
+  retryAppInitialization,
   togglePreviewAdmin,
   toggleSamplePreviewMode,
   useStore,
@@ -78,6 +80,9 @@ function EvenlyShell() {
     userId,
     viewingAsRegularUser,
     samplePreviewActive,
+    initStatus,
+    initError,
+    initRetrying,
   } = useStore();
 
   useEffect(() => {
@@ -86,6 +91,28 @@ function EvenlyShell() {
       disposeStoreListeners();
     };
   }, []);
+
+  if (initStatus === 'loading') {
+    return (
+      <ClickSpark>
+        <CursorGlowBg />
+        <LoadingScreen />
+      </ClickSpark>
+    );
+  }
+
+  if (initStatus === 'error') {
+    return (
+      <ClickSpark>
+        <CursorGlowBg />
+        <InitErrorScreen
+          message={initError}
+          retrying={initRetrying}
+          onRetry={() => void retryAppInitialization()}
+        />
+      </ClickSpark>
+    );
+  }
 
   // Replicating the reference active-tab index for the sliding .navpill
   const navAt =
@@ -99,14 +126,6 @@ function EvenlyShell() {
   let body: React.ReactNode;
   if (route.doc) {
     body = <LegalDocScreen doc={route.doc} />;
-  } else if (isSupabaseConfigured && !authChecked) {
-    body = (
-      <div className="card stack" style={{ marginTop: 48 }} role="status" aria-label="Checking your session">
-        <ShimmerBlock height={24} width="48%" />
-        <ShimmerBlock height={16} width="78%" />
-        <ShimmerBlock height={44} radius={14} />
-      </div>
-    );
   } else if (needsSignIn || (!needsConsentGate && (!data.profile.onboarded || route.authMode))) {
     body = <OnboardingScreen />;
   } else if (needsConsentGate) {
@@ -148,6 +167,7 @@ function EvenlyShell() {
 
   return (
     <ClickSpark>
+      <CursorGlowBg />
       <div className="wrap">
         {adminAuthorized && showChrome ? (
           <div className="previewbar">

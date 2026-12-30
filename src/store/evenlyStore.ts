@@ -9,7 +9,13 @@ import {
   parseExpenseWithAi,
   scanBillWithAi,
 } from '../lib/ai';
-import { isSupabaseConfigured, loadRuntimeSupabaseConfig, supabase } from '../lib/supabase';
+import {
+  fetchBackendConfig,
+  isSupabaseConfigured,
+  loadRuntimeSupabaseConfig,
+  supabase,
+} from '../lib/supabase';
+import { apiUrl } from '../lib/api';
 import type {
   AdminNotificationOverview,
   DataState,
@@ -86,6 +92,13 @@ import {
   type PlusPlan,
 } from '../utils/plus';
 import { diffGroup, fromRow, GROUP_SELECT, rebaseGroup } from '../utils/sync';
+import {
+  DEFAULT_INIT_TIMEOUT_MS,
+  type InitStatus,
+  formatInitErrorMessage,
+  isTransientInitFailure,
+  nextInitState,
+} from '../utils/init';
 
 const STORAGE_KEY = 'evenly_state_v1';
 const THEME_KEY = 'evenly_theme';
@@ -191,6 +204,9 @@ export interface StoreSnapshot {
   undoAvailable: boolean;
   enterTick: number;
   theme: 'system' | 'light' | 'dark';
+  initStatus: InitStatus;
+  initError: string;
+  initRetrying: boolean;
   version: number;
 }
 
@@ -282,6 +298,13 @@ const initialRoute: RouteState = {
   previewAdmin: false,
 };
 
+let aiServerAvailable = false;
+let aiAuthRequired = false;
+
+function computeAiAvailable(uid: string | null): boolean {
+  return aiServerAvailable && (!aiAuthRequired || Boolean(uid));
+}
+
 let state: StoreSnapshot = {
   data: loadInitialData(),
   route: { ...initialRoute },
@@ -310,6 +333,9 @@ let state: StoreSnapshot = {
   undoAvailable: false,
   enterTick: 0,
   theme: loadTheme(),
+  initStatus: 'loading',
+  initError: '',
+  initRetrying: false,
   version: 0,
 };
 
@@ -364,6 +390,8 @@ let authSubscribed = false;
 let hashSubscribed = false;
 let historySubscribed = false;
 let listenerRefs = 0;
+let activeBootPromise: Promise<void> | null = null;
+let isInitialBootRunning = false;
 let isApplyingPopstate = false;
 let inAppHistoryDepth = 0;
 let lastHistoryKey = '';
@@ -644,6 +672,7 @@ function mapAuthError(err: unknown): string {
 function emit(bumpEnter = false) {
   state = {
     ...state,
+    aiAvailable: computeAiAvailable(state.userId),
     version: state.version + 1,
     enterTick: bumpEnter ? state.enterTick + 1 : state.enterTick,
     undoAvailable: Boolean(undoSnapshot),
@@ -880,25 +909,27 @@ function readJoinHash() {
   }
 }
 
-async function hydrateSupabaseUser(user: {
-  id: string;
-  email?: string | null;
-  email_confirmed_at?: string | null;
-  is_anonymous?: boolean;
-}) {
+async function hydrateSupabaseUser(
+  user: {
+    id: string;
+    email?: string | null;
+    email_confirmed_at?: string | null;
+    is_anonymous?: boolean;
+  },
+  opts: { initialBoot?: boolean; markReadyOnComplete?: boolean } = {}
+) {
   if (!supabase) return;
   const emailConfirmed = Boolean(user.email_confirmed_at);
+  const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
   state = {
     ...state,
     userId: user.id,
     userEmail: user.email || null,
     emailConfirmed,
     isAnonymous: Boolean(user.is_anonymous),
-    authChecked: true,
     syncState: 'saving',
     syncError: '',
   };
-  emit();
   try {
     const [profileRes, groupsRes, adminRes, reqRes] = await Promise.all([
       supabase
@@ -911,6 +942,17 @@ async function hydrateSupabaseUser(user: {
       supabase.rpc('is_admin'),
       supabase.from('join_requests').select('id,group_id,user_id,name,note,at,status').eq('status', 'pending'),
     ]);
+
+    if (opts.initialBoot) {
+      if (profileRes.error) {
+        const errObj = { ...profileRes.error, status: profileRes.status };
+        if (isTransientInitFailure(errObj, isOnline)) throw errObj;
+      }
+      if (groupsRes.error) {
+        const errObj = { ...groupsRes.error, status: groupsRes.status };
+        if (isTransientInitFailure(errObj, isOnline)) throw errObj;
+      }
+    }
 
     const nextData = clone(state.data);
     if (profileRes.data?.data && typeof profileRes.data.data === 'object') {
@@ -987,6 +1029,7 @@ async function hydrateSupabaseUser(user: {
       consentRecord: resolvedConsent,
       consentGateReason: gateReason,
       consentCheckDone: true,
+      authChecked: true,
       requests: joinRequests,
       syncState: state.samplePreviewActive ? 'preview' : 'saved',
       syncError: '',
@@ -994,14 +1037,26 @@ async function hydrateSupabaseUser(user: {
     if (!verifiedAdmin) {
       sampleBackupData = null;
     }
+    await loadNotificationPreferences(user.id, { skipEmit: true });
     if (verifiedAdmin) {
       void fetchScoreboardTotals();
       void fetchAdminNotificationOverview();
     }
-    void loadNotificationPreferences();
-  } catch {
+    if (opts.markReadyOnComplete) {
+      state = {
+        ...state,
+        initStatus: nextInitState(state.initStatus, 'boot_success'),
+        initError: '',
+        initRetrying: false,
+      };
+    }
+  } catch (err) {
+    if (opts.initialBoot) {
+      throw err;
+    }
     state = {
       ...state,
+      authChecked: true,
       consentCheckDone: true,
       syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
       syncError: 'Could not load your latest groups. Please refresh or check your connection.',
@@ -1023,10 +1078,14 @@ export async function fetchScoreboardTotals() {
   }
 }
 
-export async function loadNotificationPreferences() {
-  if (!supabase || !state.userId) {
+export async function loadNotificationPreferences(
+  targetUserId?: string,
+  opts: { skipEmit?: boolean } = {}
+) {
+  const uid = targetUserId ?? state.userId;
+  if (!supabase || !uid) {
     state = { ...state, notificationPrefs: loadLocalNotifPrefs() };
-    emit();
+    if (!opts.skipEmit) emit();
     return;
   }
   try {
@@ -1035,7 +1094,7 @@ export async function loadNotificationPreferences() {
       .select(
         'email_enabled, whatsapp_enabled, whatsapp_consent_at, whatsapp_withdrawn_at, phone_e164, group_invites, expense_updates, settlement_reminders'
       )
-      .eq('user_id', state.userId)
+      .eq('user_id', uid)
       .maybeSingle();
     if (!error && data) {
       const next: NotificationPreferences = {
@@ -1049,7 +1108,7 @@ export async function loadNotificationPreferences() {
         settlementReminders: data.settlement_reminders !== false,
       };
       state = { ...state, notificationPrefs: next };
-      emit();
+      if (!opts.skipEmit) emit();
     }
   } catch {
     // graceful fallback when migration has not yet been applied
@@ -1227,9 +1286,23 @@ export function saveItemizedReceiptExpense(input: {
   if (total <= 0) {
     return { ok: false, error: 'Assign at least one item to a group member.' };
   }
+  const now = Date.now();
+  if (now - lastExpenseSubmitAt < 700) {
+    return { ok: false, error: 'Already saving this expense. Please wait a moment.' };
+  }
   const cleanDesc = sanitizeText(input.desc || 'Receipt expense', 120) || 'Receipt expense';
   const safeDate = isValidIsoDate(input.date) ? input.date : todayIso();
-  const now = Date.now();
+  const dup = g.expenses.some(
+    (e) =>
+      !e.cancelled &&
+      e.amount === total &&
+      e.date === safeDate &&
+      e.desc.trim().toLowerCase() === cleanDesc.toLowerCase()
+  );
+  if (dup) {
+    return { ok: false, error: 'An identical expense for today already exists in this group.' };
+  }
+  lastExpenseSubmitAt = now;
   const me = meOf(g);
 
   updateData(
@@ -1255,6 +1328,149 @@ export function saveItemizedReceiptExpense(input: {
   );
   setFlash(`Saved “${cleanDesc}” (${fmt(total)}) to ${g.name}.`);
   return { ok: true };
+}
+
+async function runInitialBoot(forceRetry = false): Promise<void> {
+  isInitialBootRunning = true;
+  try {
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const [configRes, aiRes] = await Promise.all([
+      fetchBackendConfig({ force: forceRetry, timeoutMs: DEFAULT_INIT_TIMEOUT_MS }),
+      fetchAiStatus(DEFAULT_INIT_TIMEOUT_MS),
+    ]);
+
+    if (!configRes.ok || !aiRes.ok) {
+      const errSource = !configRes.ok ? configRes.error : aiRes.error;
+      state = {
+        ...state,
+        initStatus: nextInitState(state.initStatus, 'boot_error'),
+        initError: formatInitErrorMessage(errSource, isOnline),
+        initRetrying: false,
+      };
+      emit();
+      return;
+    }
+
+    aiServerAvailable = aiRes.available;
+    aiAuthRequired = aiRes.authRequired;
+
+    if (!supabase) {
+      state = {
+        ...state,
+        aiAvailable: computeAiAvailable(state.userId),
+        authChecked: true,
+        consentCheckDone: true,
+        syncState: isSupabaseConfigured ? 'saved' : 'preview',
+        initStatus: nextInitState(state.initStatus, 'boot_success'),
+        initError: '',
+        initRetrying: false,
+      };
+      emit();
+      return;
+    }
+
+    if (!authSubscribed) {
+      authSubscribed = true;
+      supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          state = {
+            ...state,
+            userId: session?.user?.id || null,
+            userEmail: session?.user?.email || null,
+            route: { ...state.route, authMode: 'new' },
+            authChecked: true,
+            initStatus: nextInitState(state.initStatus, 'boot_success'),
+            initError: '',
+            initRetrying: false,
+          };
+          pendingHistoryMode = 'replace';
+          emit(true);
+          return;
+        }
+        if (event === 'SIGNED_OUT' || !session?.user) {
+          if (isInitialBootRunning && event === 'INITIAL_SESSION') return;
+          lastSyncedGroups = {};
+          undoSnapshot = null;
+          sampleBackupData = null;
+          clearSignupDraft();
+          state = {
+            ...state,
+            data: createEmptyData(),
+            requests: [],
+            draft: null,
+            userId: null,
+            userEmail: null,
+            emailConfirmed: false,
+            isAnonymous: false,
+            isAdmin: false,
+            viewingAsRegularUser: false,
+            samplePreviewActive: false,
+            consentRecord: null,
+            consentGateReason: 'none',
+            consentCheckDone: true,
+            pendingOtpEmail: '',
+            otpSentAt: null,
+            notificationOverview: null,
+            scoreboard: null,
+            syncState: 'saved',
+            syncError: '',
+            authChecked: true,
+            initStatus: nextInitState(state.initStatus, 'boot_success'),
+            route:
+              event === 'SIGNED_OUT'
+                ? { ...initialRoute, flash: 'Signed out safely.' }
+                : state.route,
+          };
+          pendingHistoryMode = 'replace';
+          emit(true);
+          return;
+        }
+        if (isInitialBootRunning && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
+          return;
+        }
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+          void hydrateSupabaseUser(session.user);
+        }
+      });
+    }
+
+    const { data: sessionData, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const user = sessionData?.session?.user;
+    if (!user) {
+      state = {
+        ...state,
+        data: state.userId ? state.data : createEmptyData(),
+        userId: null,
+        userEmail: null,
+        authChecked: true,
+        consentCheckDone: true,
+        syncState: 'saved',
+        syncError: '',
+        aiAvailable: computeAiAvailable(null),
+        initStatus: nextInitState(state.initStatus, 'boot_success'),
+        initError: '',
+        initRetrying: false,
+      };
+      emit();
+      return;
+    }
+
+    await hydrateSupabaseUser(user, { initialBoot: true, markReadyOnComplete: true });
+  } catch (err) {
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    state = {
+      ...state,
+      syncState: online ? 'error' : 'offline',
+      syncError: 'Could not reach the server right now.',
+      initStatus: nextInitState(state.initStatus, 'boot_error'),
+      initError: formatInitErrorMessage(err, online),
+      initRetrying: false,
+    };
+    emit();
+  } finally {
+    isInitialBootRunning = false;
+  }
 }
 
 export async function bootStore() {
@@ -1294,98 +1510,37 @@ export async function bootStore() {
     window.addEventListener('popstate', handlePopState);
   }
 
-  void fetchAiStatus().then((status) => {
-    state = { ...state, aiAvailable: status.available };
-    emit();
+  if (state.initStatus === 'ready') return;
+  if (activeBootPromise) return activeBootPromise;
+
+  state = {
+    ...state,
+    initStatus: nextInitState(state.initStatus, 'boot_start'),
+    initError: '',
+  };
+  emit();
+
+  activeBootPromise = runInitialBoot(false).finally(() => {
+    activeBootPromise = null;
   });
+  return activeBootPromise;
+}
 
-  if (!supabase) {
-    const loaded = await loadRuntimeSupabaseConfig();
-    if (!loaded || !supabase) {
-      state = { ...state, authChecked: true };
-      emit();
-      return;
-    }
-    state = { ...state, syncState: 'saved', authChecked: false };
-    emit(true);
-  }
+export async function retryAppInitialization(): Promise<void> {
+  if (state.initStatus === 'ready') return;
+  activeBootPromise = null;
+  state = {
+    ...state,
+    initStatus: nextInitState(state.initStatus, 'retry'),
+    initError: '',
+    initRetrying: true,
+  };
+  emit();
 
-  if (!authSubscribed) {
-    authSubscribed = true;
-    supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        state = {
-          ...state,
-          userId: session?.user?.id || null,
-          userEmail: session?.user?.email || null,
-          route: { ...state.route, authMode: 'new' },
-          authChecked: true,
-        };
-        pendingHistoryMode = 'replace';
-        emit(true);
-        return;
-      }
-      if (event === 'SIGNED_OUT' || !session?.user) {
-        lastSyncedGroups = {};
-        undoSnapshot = null;
-        sampleBackupData = null;
-        clearSignupDraft();
-        state = {
-          ...state,
-          data: createEmptyData(),
-          requests: [],
-          draft: null,
-          userId: null,
-          userEmail: null,
-          emailConfirmed: false,
-          isAnonymous: false,
-          isAdmin: false,
-          viewingAsRegularUser: false,
-          samplePreviewActive: false,
-          consentRecord: null,
-          consentGateReason: 'none',
-          consentCheckDone: true,
-          pendingOtpEmail: '',
-          otpSentAt: null,
-          notificationOverview: null,
-          scoreboard: null,
-          syncState: 'saved',
-          syncError: '',
-          authChecked: true,
-          route:
-            event === 'SIGNED_OUT'
-              ? { ...initialRoute, flash: 'Signed out safely.' }
-              : state.route,
-        };
-        pendingHistoryMode = 'replace';
-        emit(true);
-        return;
-      }
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        void hydrateSupabaseUser(session.user);
-      }
-    });
-  }
-
-  try {
-    const { data: sessionData, error } = await supabase.auth.getSession();
-    if (error) throw error;
-    const user = sessionData?.session?.user;
-    if (!user) {
-      state = { ...state, authChecked: true, syncState: 'saved' };
-      emit();
-      return;
-    }
-    await hydrateSupabaseUser(user);
-  } catch {
-    state = {
-      ...state,
-      authChecked: true,
-      syncState: 'offline',
-      syncError: 'Could not reach the account server right now.',
-    };
-    emit();
-  }
+  activeBootPromise = runInitialBoot(true).finally(() => {
+    activeBootPromise = null;
+  });
+  await activeBootPromise;
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<string> {
@@ -1529,12 +1684,17 @@ export async function verifyEmailOtp(
     };
     pendingHistoryMode = 'replace';
     await hydrateSupabaseUser(data.user);
-    if (metaName || metaPhone) {
-      updateProfile({
-        ...(metaName ? { name: metaName } : {}),
-        ...(metaPhone ? { phone: metaPhone } : {}),
-      });
-    }
+    updateProfile({
+      ...(metaName ? { name: metaName } : {}),
+      ...(metaPhone ? { phone: metaPhone } : {}),
+      agreed: {
+        version: TERMS_DATE,
+        at: Date.now(),
+        termsVersion: TERMS_VERSION,
+        privacyVersion: PRIVACY_VERSION,
+      },
+    });
+    void acceptLatestLegalConsent('signup');
     // Non-blocking welcome email (+ optional WhatsApp if opted in & configured)
     void triggerWelcomeNotifications();
     setFlash('Email verified! Welcome to Evenly.');
@@ -1677,6 +1837,132 @@ export async function requestToJoinGroup(rawCode: string, note = ''): Promise<st
   } catch {
     return 'Could not send the join request right now.';
   }
+}
+
+export async function answerJoinRequest(reqId: string, accept: boolean): Promise<string> {
+  const req = state.requests.find((r) => r.id === reqId);
+  if (!req) return 'Join request not found.';
+
+  if (supabase && state.userId && !state.samplePreviewActive) {
+    try {
+      const { error } = await supabase.rpc('answer_request', {
+        p_req_id: reqId,
+        p_accept: accept,
+      });
+      if (error) {
+        const msg = 'Could not review that join request right now.';
+        setFlash(msg);
+        return msg;
+      }
+      if (accept) {
+        const { data: row } = await supabase
+          .from('groups')
+          .select(GROUP_SELECT)
+          .eq('id', req.groupId)
+          .maybeSingle();
+        if (row) {
+          const refreshed = fromRow(row);
+          const myMem = refreshed.members.find((m) => m.uid === state.userId);
+          refreshed.me =
+            myMem?.id ||
+            state.data.groups.find((g) => g.id === req.groupId)?.me ||
+            refreshed.members[0]?.id ||
+            'me';
+          lastSyncedGroups[req.groupId] = clone(refreshed);
+          const nextData = clone(state.data);
+          const idx = nextData.groups.findIndex((g) => g.id === req.groupId);
+          if (idx >= 0) nextData.groups[idx] = refreshed;
+          else nextData.groups.unshift(refreshed);
+          state = {
+            ...state,
+            data: nextData,
+            requests: state.requests.filter((r) => r.id !== reqId),
+          };
+          setFlash(`Let ${req.name} into ${req.groupName}.`);
+          return '';
+        }
+      }
+    } catch {
+      const msg = 'Could not review that join request right now.';
+      setFlash(msg);
+      return msg;
+    }
+  }
+
+  state = {
+    ...state,
+    requests: state.requests.filter((r) => r.id !== reqId),
+  };
+  setFlash(accept ? `Let ${req.name} into ${req.groupName}.` : `Declined ${req.name}’s request.`);
+  return '';
+}
+
+export function openJoinInviteRoute() {
+  state = {
+    ...state,
+    draft: null,
+    route: {
+      ...state.route,
+      tab: 'groups',
+      groupId: null,
+      sheet: null,
+      expenseId: null,
+      more: null,
+      sub: null,
+      doc: null,
+      authMode: null,
+      step: 0,
+    },
+  };
+  scrollTop();
+  emit(true);
+}
+
+export function clearJoinInvite() {
+  if (typeof window !== 'undefined' && /^#join=/i.test(window.location.hash || '')) {
+    try {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${window.location.search}`
+      );
+    } catch {
+      // ignore
+    }
+  }
+  if (state.route.joinCode) {
+    state = { ...state, route: { ...state.route, joinCode: null } };
+    emit();
+  }
+}
+
+export async function leaveGroup(groupId: string): Promise<string> {
+  const gCheck = state.data.groups.find((x) => x.id === groupId);
+  if (!gCheck) return 'Group not found.';
+  if (gCheck.owner && (!state.userId || gCheck.owner === state.userId)) {
+    return 'Group owners cannot leave. Delete the group instead.';
+  }
+  if (supabase && state.userId && !state.samplePreviewActive) {
+    try {
+      const { error } = await supabase.rpc('leave_group', { p_group_id: groupId });
+      if (error) {
+        const raw = String(error.message || '').toLowerCase();
+        if (raw.includes('pending payment confirmations')) {
+          return 'Resolve pending payment confirmations before leaving this group.';
+        }
+        return 'Could not leave this group right now.';
+      }
+    } catch {
+      return 'Could not leave this group right now.';
+    }
+  }
+  delete lastSyncedGroups[groupId];
+  updateData((d) => {
+    d.groups = d.groups.filter((g) => g.id !== groupId);
+  });
+  navTo('groups');
+  setFlash(`Left “${gCheck.name}”.`);
+  return '';
 }
 
 function scrollTop() {
@@ -2145,6 +2431,10 @@ function applyParsedDraft(g: Group, parsed: Awaited<ReturnType<typeof parseExpen
 export async function runAiParseExpense() {
   const d = state.draft;
   if (!d) return;
+  if (!state.aiAvailable) {
+    patchDraft({ aiError: 'Sign in with server AI enabled to auto-fill from text.' });
+    return;
+  }
   const g = state.data.groups.find((x) => x.id === d.groupId);
   if (!g) return;
   const note = d.aiText.trim();
@@ -2165,6 +2455,10 @@ export async function runAiParseExpense() {
 export async function runAiScanBill(file: File) {
   const d = state.draft;
   if (!d) return;
+  if (!state.aiAvailable) {
+    patchDraft({ aiError: 'Sign in with server AI enabled to scan receipt photos.' });
+    return;
+  }
   const g = state.data.groups.find((x) => x.id === d.groupId);
   if (!g) return;
   const allowed = ['image/jpeg', 'image/png', 'image/webp'];
@@ -2568,6 +2862,9 @@ export function undoConfirmation(groupId: string, settlementId: string) {
       s.status = 'rejected';
       s.undoneAt = now;
       s.rejectedAt = now;
+      delete s.confirmedAt;
+      delete s.ageDays;
+      delete s.within7;
       s.note = 'Confirmed by mistake';
     },
     { undoMsg: 'Confirmation undone.', touchedGroupId: groupId }
@@ -2926,16 +3223,38 @@ export function updateProfile(patch: Partial<DataState['profile']>): string {
   if (cleanPatch.phone !== undefined) {
     cleanPatch.phone = sanitizeText(cleanPatch.phone, 24);
   }
+  const touchedGroupIds: string[] = [];
   updateData((d) => {
     d.profile = { ...d.profile, ...cleanPatch };
     d.groups.forEach((g) => {
       const me = g.members.find((m) => m.id === meOf(g));
       if (!me) return;
-      if (cleanPatch.name) me.name = cleanPatch.name;
-      if (cleanPatch.upi !== undefined) me.upi = cleanPatch.upi;
-      if (cleanPatch.phone !== undefined) me.phone = cleanPatch.phone;
-      if (cleanPatch.avatar) me.avatar = cleanPatch.avatar;
+      let changed = false;
+      if (cleanPatch.name && cleanPatch.name !== me.name) {
+        me.name = cleanPatch.name;
+        changed = true;
+      }
+      if (cleanPatch.upi !== undefined && cleanPatch.upi !== (me.upi || '')) {
+        me.upi = cleanPatch.upi;
+        changed = true;
+      }
+      if (cleanPatch.phone !== undefined && cleanPatch.phone !== (me.phone || '')) {
+        me.phone = cleanPatch.phone;
+        changed = true;
+      }
+      if (cleanPatch.avatar && cleanPatch.avatar.k !== me.avatar?.k) {
+        me.avatar = cleanPatch.avatar;
+        changed = true;
+      }
+      if (changed) {
+        g.updatedAt = Date.now();
+        touchedGroupIds.push(g.id);
+      }
     });
+  });
+  touchedGroupIds.forEach((gid) => {
+    const updatedGroup = state.data.groups.find((x) => x.id === gid);
+    if (updatedGroup) enqueueGroupSync(updatedGroup);
   });
   void syncProfileToSupabase();
   setFlash('Profile saved.');
@@ -3017,7 +3336,7 @@ export async function acceptLatestLegalConsent(
 
       let storedRemotely = false;
       try {
-        const resp = await fetch('/api/consent', {
+        const resp = await fetch(apiUrl('/api/consent'), {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -3150,7 +3469,7 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
           message: 'Please sign in again before deleting your account.',
         };
       }
-      const resp = await fetch('/api/account/delete', {
+      const resp = await fetch(apiUrl('/api/account/delete'), {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

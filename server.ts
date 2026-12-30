@@ -378,26 +378,37 @@ async function createServer() {
 
   app.use(express.json({ limit: '6mb' }));
 
+  const extraOrigins = (process.env.ALLOWED_ORIGINS || process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   // Defense-in-depth: block prototype pollution keys and unexpected cross-origin mutations on /api/*
   app.use('/api', (req, res, next) => {
     if (req.body && hasUnsafeKeys(req.body)) {
       return res.status(400).json({ code: 'invalid_input', message: 'Invalid request payload.' });
     }
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      const origin = req.headers.origin;
-      if (origin) {
-        const host = req.headers['x-forwarded-host'] || req.headers.host || '';
-        const allowed = new Set<string>(
-          [
-            host ? `https://${host}` : '',
-            host ? `http://${host}` : '',
-            appUrlOrigin,
-          ].filter(Boolean)
-        );
-        if (!allowed.has(origin)) {
-          return res.status(403).json({ code: 'forbidden_origin', message: 'Cross-origin request denied.' });
-        }
+    const origin = req.headers.origin;
+    if (origin) {
+      const host = req.headers['x-forwarded-host'] || req.headers.host || '';
+      const allowed = new Set<string>(
+        [
+          host ? `https://${host}` : '',
+          host ? `http://${host}` : '',
+          appUrlOrigin,
+          ...extraOrigins,
+        ].filter(Boolean)
+      );
+      if (!allowed.has(origin)) {
+        return res.status(403).json({ code: 'forbidden_origin', message: 'Cross-origin request denied.' });
       }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization, apikey');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
     }
     next();
   });

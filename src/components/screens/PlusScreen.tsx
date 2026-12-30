@@ -90,6 +90,18 @@ export function PlusScreen() {
     setStep('plan');
   };
 
+  const cancelUpgradeFlow = () => {
+    if (checkoutOverlayId.current !== null) {
+      dropUiOverlay(checkoutOverlayId.current, true);
+      checkoutOverlayId.current = null;
+    }
+    if (planOverlayId.current !== null) {
+      dropUiOverlay(planOverlayId.current, false);
+      planOverlayId.current = null;
+    }
+    setStep('overview');
+  };
+
   const handleConfirmDemo = () => {
     activateDemoPlus(selectedPlan);
     if (checkoutOverlayId.current !== null) {
@@ -232,7 +244,7 @@ export function PlusScreen() {
           <button
             type="button"
             className="btn ghost wide"
-            onClick={() => setStep('overview')}
+            onClick={cancelUpgradeFlow}
           >
             Cancel
           </button>

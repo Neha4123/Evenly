@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
+  answerJoinRequest,
+  clearJoinInvite,
   createGroup,
   lookupInviteCode,
   meOf,
   requestToJoinGroup,
-  setRoute,
   useStore,
 } from '../../store/evenlyStore';
 import { formatCode, normalizeCode } from '../../utils/format';
@@ -20,7 +21,7 @@ import {
 } from '../ui/Shared';
 
 export function GroupsScreen() {
-  const { data, requests, route } = useStore();
+  const { data, requests, route, userId } = useStore();
   const [name, setName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
   const [error, setError] = useState('');
@@ -35,7 +36,7 @@ export function GroupsScreen() {
       setJoinCode(formatCode(route.joinCode));
       void handleLookup(route.joinCode);
     }
-  }, [route.joinCode]);
+  }, [route.joinCode, userId]);
 
   const netOf = (g: (typeof data.groups)[0]) => {
     const led = ledger(g);
@@ -65,6 +66,7 @@ export function GroupsScreen() {
       const res = await lookupInviteCode(code);
       if (res.alreadyIn) {
         setJoinMsg(`You’re already in “${res.name}”.`);
+        clearJoinInvite();
       } else if (res.error) {
         setJoinErr(res.error);
       } else if (res.name) {
@@ -86,8 +88,8 @@ export function GroupsScreen() {
 
       <JoinRequestsBanner
         requests={requests}
-        onAccept={() => setRoute({ flash: 'Accepted join request.' })}
-        onDecline={() => setRoute({ flash: 'Declined join request.' })}
+        onAccept={(r) => void answerJoinRequest(r.id, true)}
+        onDecline={(r) => void answerJoinRequest(r.id, false)}
       />
 
       {data.groups.length ? (
@@ -156,6 +158,7 @@ export function GroupsScreen() {
                 else {
                   setFoundGroup(null);
                   setJoinCode('');
+                  clearJoinInvite();
                   setJoinMsg('Request sent! The group owner will review it.');
                 }
               }}
