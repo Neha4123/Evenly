@@ -29,8 +29,8 @@ export const STATUS_META: Record<PairStatus, [string, string]> = {
 };
 
 export const PLANS: Record<string, [string, string, string]> = {
-  yearly: ['Yearly', '₹299 a year', 'Plus on all your groups'],
-  pass: ['One trip', '₹49 for 30 days', 'Plus on one group'],
+  monthly: ['Monthly', '₹99/month', 'Proposed monthly pricing'],
+  yearly: ['Yearly', '₹799/year', 'Save 33% vs monthly'],
 };
 
 export const NAV_ITEMS: Array<[NavTab, string, string]> = [

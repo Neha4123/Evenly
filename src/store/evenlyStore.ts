@@ -41,6 +41,15 @@ import {
   uid,
 } from '../utils/format';
 import { alerts, computeShares, DAY, fmt, itemShares, pairs, rupees, toPaise } from '../utils/ledger';
+import {
+  isPlusEventType,
+  isPlusPlan,
+  normalizePlusAnalytics,
+  type PlusAnalyticsSnapshot,
+  type PlusEventType,
+  type PlusPlan,
+  type PlusWaitlistEntry,
+} from '../utils/plus';
 import { diffGroup, fromRow, GROUP_SELECT, rebaseGroup } from '../utils/sync';
 
 const STORAGE_KEY = 'evenly_state_v1';
@@ -69,6 +78,11 @@ export interface StoreSnapshot {
   isAdmin: boolean;
   authChecked: boolean;
   scoreboard: ScoreboardTotals | null;
+  plusWaitlist: PlusWaitlistEntry | null;
+  plusWaitlistLoaded: boolean;
+  plusAnalytics: PlusAnalyticsSnapshot | null;
+  plusAnalyticsLoading: boolean;
+  plusAnalyticsError: string;
   undoAvailable: boolean;
   enterTick: number;
   theme: 'system' | 'light' | 'dark';
@@ -171,6 +185,11 @@ let state: StoreSnapshot = {
   isAdmin: false,
   authChecked: !isSupabaseConfigured,
   scoreboard: null,
+  plusWaitlist: null,
+  plusWaitlistLoaded: !isSupabaseConfigured,
+  plusAnalytics: null,
+  plusAnalyticsLoading: false,
+  plusAnalyticsError: '',
   undoAvailable: false,
   enterTick: 0,
   theme: loadTheme(),
@@ -511,11 +530,171 @@ export async function fetchScoreboardTotals() {
   if (!supabase || !state.isAdmin) return;
   try {
     const { data, error } = await supabase.rpc('scoreboard_totals');
-    if (error || !data) return;
-    state = { ...state, scoreboard: data as ScoreboardTotals };
-    emit();
+    if (!error && data) {
+      state = { ...state, scoreboard: data as ScoreboardTotals };
+      emit();
+    }
   } catch {
     // ignore
+  }
+  await fetchPlusAnalytics();
+}
+
+export async function fetchPlusAnalytics() {
+  if (!effectiveIsAdmin()) return;
+  if (!supabase || !state.isAdmin) {
+    state = {
+      ...state,
+      plusAnalytics: null,
+      plusAnalyticsLoading: false,
+      plusAnalyticsError: '',
+    };
+    emit();
+    return;
+  }
+  state = { ...state, plusAnalyticsLoading: true, plusAnalyticsError: '' };
+  emit();
+  try {
+    const { data, error } = await supabase.rpc('plus_waitlist_analytics');
+    if (error || !data) {
+      const msg =
+        error?.code === 'PGRST202' || /plus_waitlist_analytics/i.test(error?.message || '')
+          ? 'Plus waitlist analytics RPC is not deployed yet. Run supabase/plus_waitlist.sql in Supabase SQL Editor.'
+          : 'Could not load Plus waitlist analytics right now.';
+      state = { ...state, plusAnalytics: null, plusAnalyticsLoading: false, plusAnalyticsError: msg };
+      emit();
+      return;
+    }
+    state = {
+      ...state,
+      plusAnalytics: normalizePlusAnalytics(data),
+      plusAnalyticsLoading: false,
+      plusAnalyticsError: '',
+    };
+    emit();
+  } catch {
+    state = {
+      ...state,
+      plusAnalytics: null,
+      plusAnalyticsLoading: false,
+      plusAnalyticsError: 'Could not load Plus waitlist analytics right now.',
+    };
+    emit();
+  }
+}
+
+export async function loadMyPlusWaitlist() {
+  if (!supabase || !state.userId) {
+    state = { ...state, plusWaitlistLoaded: true };
+    emit();
+    return;
+  }
+  try {
+    const { data, error } = await supabase
+      .from('plus_waitlist')
+      .select('selected_plan, created_at')
+      .eq('user_id', state.userId)
+      .maybeSingle();
+    if (error) {
+      state = { ...state, plusWaitlistLoaded: true };
+      emit();
+      return;
+    }
+    if (data && isPlusPlan(data.selected_plan)) {
+      const ts = data.created_at ? Date.parse(String(data.created_at)) : Date.now();
+      state = {
+        ...state,
+        plusWaitlist: {
+          selectedPlan: data.selected_plan,
+          joinedAt: Number.isFinite(ts) ? ts : Date.now(),
+          synced: true,
+        },
+        plusWaitlistLoaded: true,
+      };
+    } else {
+      state = { ...state, plusWaitlist: null, plusWaitlistLoaded: true };
+    }
+    emit();
+  } catch {
+    state = { ...state, plusWaitlistLoaded: true };
+    emit();
+  }
+}
+
+export async function recordPlusEvent(eventType: PlusEventType) {
+  if (!isPlusEventType(eventType) || !supabase || !state.userId) return;
+  try {
+    await supabase.rpc('record_plus_event', { p_event: eventType });
+  } catch {
+    // Non-blocking analytics call; never disrupt user navigation
+  }
+}
+
+export async function joinPlusWaitlist(
+  plan: PlusPlan
+): Promise<{ status: 'joined' | 'already_joined' | 'preview' | 'error'; entry?: PlusWaitlistEntry; message: string }> {
+  if (!isPlusPlan(plan)) {
+    return { status: 'error', message: 'Please pick either Monthly or Yearly.' };
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = state.plusWaitlist;
+    if (existing) {
+      return {
+        status: 'already_joined',
+        entry: existing,
+        message: 'You already joined the preview waitlist in this browser.',
+      };
+    }
+    const entry: PlusWaitlistEntry = { selectedPlan: plan, joinedAt: Date.now(), synced: false };
+    state = { ...state, plusWaitlist: entry, plusWaitlistLoaded: true };
+    emit();
+    return {
+      status: 'preview',
+      entry,
+      message: 'Preview mode only — connect Supabase to save real waitlist registrations.',
+    };
+  }
+
+  if (!state.userId) {
+    return { status: 'error', message: 'Please sign in to join the Evenly Plus waitlist.' };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('join_plus_waitlist', { p_plan: plan });
+    if (error) {
+      const missingRpc =
+        error.code === 'PGRST202' || /join_plus_waitlist/i.test(error.message || '');
+      return {
+        status: 'error',
+        message: missingRpc
+          ? 'The waitlist is almost ready — please ask the administrator to finish database setup (supabase/plus_waitlist.sql).'
+          : 'Could not save your waitlist request right now. Please try again in a moment.',
+      };
+    }
+    const row = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    const savedPlan = isPlusPlan(row.selected_plan) ? row.selected_plan : plan;
+    const ts = row.created_at ? Date.parse(String(row.created_at)) : Date.now();
+    const entry: PlusWaitlistEntry = {
+      selectedPlan: savedPlan,
+      joinedAt: Number.isFinite(ts) ? ts : Date.now(),
+      synced: true,
+    };
+    const already = row.status === 'already_joined';
+    state = { ...state, plusWaitlist: entry, plusWaitlistLoaded: true };
+    emit();
+    return {
+      status: already ? 'already_joined' : 'joined',
+      entry,
+      message: already
+        ? `You are already on the waitlist for the ${savedPlan === 'yearly' ? 'Yearly' : 'Monthly'} plan.`
+        : `You’re on the Evenly Plus waitlist for the ${savedPlan === 'yearly' ? 'Yearly' : 'Monthly'} plan. No subscription has started and you have not been charged.`,
+    };
+  } catch {
+    return {
+      status: 'error',
+      message: 'Could not reach the server right now. Please try again.',
+    };
   }
 }
 
@@ -564,6 +743,11 @@ export async function bootStore() {
           isAnonymous: false,
           isAdmin: false,
           scoreboard: null,
+          plusWaitlist: null,
+          plusWaitlistLoaded: !isSupabaseConfigured,
+          plusAnalytics: null,
+          plusAnalyticsLoading: false,
+          plusAnalyticsError: '',
           syncState: 'saved',
           syncError: '',
           authChecked: true,
@@ -685,6 +869,11 @@ export async function signOutAccount() {
     isAnonymous: false,
     isAdmin: false,
     scoreboard: null,
+    plusWaitlist: null,
+    plusWaitlistLoaded: !isSupabaseConfigured,
+    plusAnalytics: null,
+    plusAnalyticsLoading: false,
+    plusAnalyticsError: '',
     route: { ...initialRoute, flash: 'Signed out safely.' },
   };
   emit(true);
@@ -2042,6 +2231,11 @@ export async function eraseAllData() {
     userEmail: null,
     isAdmin: false,
     scoreboard: null,
+    plusWaitlist: null,
+    plusWaitlistLoaded: !isSupabaseConfigured,
+    plusAnalytics: null,
+    plusAnalyticsLoading: false,
+    plusAnalyticsError: '',
     route: {
       ...initialRoute,
       step: 0,
