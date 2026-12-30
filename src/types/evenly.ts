@@ -281,6 +281,45 @@ export interface ExpenseDraft {
   impactOk: boolean;
 }
 
+export interface NotificationPreferences {
+  emailEnabled: boolean;
+  whatsappEnabled: boolean;
+  whatsappConsentAt: string | null;
+  whatsappWithdrawnAt: string | null;
+  phoneE164: string;
+  groupInvites: boolean;
+  expenseUpdates: boolean;
+  settlementReminders: boolean;
+}
+
+export interface NotificationActivityItem {
+  id: string;
+  user_ref: string;
+  channel: 'email' | 'whatsapp';
+  notification_type: string;
+  status: 'pending' | 'submitted' | 'delivered' | 'failed' | 'skipped';
+  provider: string;
+  retry_count: number;
+  error_message: string;
+  submitted_at: string | null;
+  delivered_at: string | null;
+  updated_at: string;
+}
+
+export interface AdminNotificationOverview {
+  total_users: number;
+  verified_users: number;
+  pending_verifications: number;
+  welcome_emails_submitted: number;
+  welcome_emails_delivered: number;
+  welcome_emails_failed: number;
+  whatsapp_opt_in_users: number;
+  whatsapp_submitted: number;
+  whatsapp_delivered: number;
+  whatsapp_failed: number;
+  recent_activity: NotificationActivityItem[];
+}
+
 export interface RouteState {
   tab: Exclude<NavTab, 'add'>;
   groupId: string | null;
@@ -289,7 +328,7 @@ export interface RouteState {
   more: null | 'plus' | 'settings' | 'calc' | 'analytics';
   sub: null | 'assistant' | 'alerts';
   doc: null | 'privacy' | 'terms';
-  authMode: null | 'in' | 'forgot' | 'new';
+  authMode: null | 'in' | 'signup' | 'verify_otp' | 'forgot' | 'new';
   joinCode: string | null;
   settleFilter: 'all' | 'pending' | 'overdue' | 'completed';
   settleGroup: string;

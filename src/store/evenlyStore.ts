@@ -11,6 +11,7 @@ import {
 } from '../lib/ai';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
+  AdminNotificationOverview,
   DataState,
   Expense,
   ExpenseDraft,
@@ -18,6 +19,7 @@ import type {
   JoinRequest,
   Member,
   NavTab,
+  NotificationPreferences,
   PairSummary,
   RouteState,
   Settlement,
@@ -42,6 +44,15 @@ import {
 } from '../utils/format';
 import { alerts, computeShares, DAY, fmt, itemShares, pairs, rupees, toPaise } from '../utils/ledger';
 import {
+  canResendOtp,
+  DEFAULT_NOTIFICATION_PREFS,
+  getResendRemainingSec,
+  normalizeOptionalPhone,
+  OTP_RESEND_COOLDOWN_SEC,
+  validateOtpCode,
+  validateWhatsAppConsentUpdate,
+} from '../utils/onboarding';
+import {
   isPlusPlan,
   type PlusDemoState,
   type PlusPlan,
@@ -51,6 +62,7 @@ import { diffGroup, fromRow, GROUP_SELECT, rebaseGroup } from '../utils/sync';
 const STORAGE_KEY = 'evenly_state_v1';
 const THEME_KEY = 'evenly_theme';
 const PLUS_DEMO_KEY = 'evenly_plus_demo_v1';
+const NOTIF_PREFS_KEY = 'evenly_notif_prefs_v1';
 
 function loadPlusDemo(): PlusDemoState {
   try {
@@ -71,6 +83,44 @@ function loadPlusDemo(): PlusDemoState {
 function savePlusDemo(next: PlusDemoState) {
   try {
     localStorage.setItem(PLUS_DEMO_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadLocalNotifPrefs(): NotificationPreferences {
+  const base: NotificationPreferences = {
+    emailEnabled: DEFAULT_NOTIFICATION_PREFS.emailEnabled,
+    whatsappEnabled: DEFAULT_NOTIFICATION_PREFS.whatsappEnabled,
+    whatsappConsentAt: null,
+    whatsappWithdrawnAt: null,
+    phoneE164: '',
+    groupInvites: DEFAULT_NOTIFICATION_PREFS.groupInvites,
+    expenseUpdates: DEFAULT_NOTIFICATION_PREFS.expenseUpdates,
+    settlementReminders: DEFAULT_NOTIFICATION_PREFS.settlementReminders,
+  };
+  try {
+    const raw = localStorage.getItem(NOTIF_PREFS_KEY);
+    if (!raw) return base;
+    const p = JSON.parse(raw) as Partial<NotificationPreferences>;
+    return {
+      emailEnabled: p.emailEnabled !== false,
+      whatsappEnabled: Boolean(p.whatsappEnabled && p.phoneE164),
+      whatsappConsentAt: typeof p.whatsappConsentAt === 'string' ? p.whatsappConsentAt : null,
+      whatsappWithdrawnAt: typeof p.whatsappWithdrawnAt === 'string' ? p.whatsappWithdrawnAt : null,
+      phoneE164: typeof p.phoneE164 === 'string' ? p.phoneE164 : '',
+      groupInvites: p.groupInvites !== false,
+      expenseUpdates: p.expenseUpdates !== false,
+      settlementReminders: p.settlementReminders !== false,
+    };
+  } catch {
+    return base;
+  }
+}
+
+function saveLocalNotifPrefs(prefs: NotificationPreferences) {
+  try {
+    localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // ignore storage errors
   }
@@ -98,6 +148,10 @@ export interface StoreSnapshot {
   isAnonymous: boolean;
   isAdmin: boolean;
   authChecked: boolean;
+  pendingOtpEmail: string;
+  otpSentAt: number | null;
+  notificationPrefs: NotificationPreferences;
+  notificationOverview: AdminNotificationOverview | null;
   scoreboard: ScoreboardTotals | null;
   plusDemo: PlusDemoState;
   undoAvailable: boolean;
@@ -201,6 +255,10 @@ let state: StoreSnapshot = {
   isAnonymous: false,
   isAdmin: false,
   authChecked: !isSupabaseConfigured,
+  pendingOtpEmail: '',
+  otpSentAt: null,
+  notificationPrefs: loadLocalNotifPrefs(),
+  notificationOverview: null,
   scoreboard: null,
   plusDemo: loadPlusDemo(),
   undoAvailable: false,
@@ -229,13 +287,19 @@ function mapAuthError(err: unknown): string {
   if (msg.includes('invalid login') || msg.includes('invalid credentials')) {
     return 'Incorrect email or password. Please try again.';
   }
-  if (msg.includes('already registered') || msg.includes('already exists')) {
+  if (msg.includes('already registered') || msg.includes('already exists') || msg.includes('user already')) {
     return 'An account with this email already exists. Try signing in instead.';
   }
   if (msg.includes('email not confirmed')) {
-    return 'Please confirm your email address using the link we sent before signing in.';
+    return 'Please verify your email using the 6-digit code we sent before signing in.';
   }
-  if (msg.includes('rate limit') || msg.includes('too many')) {
+  if (msg.includes('token has expired') || msg.includes('otp_expired') || msg.includes('expired')) {
+    return 'That verification code has expired. Tap Resend code to get a new one.';
+  }
+  if (msg.includes('invalid token') || msg.includes('invalid otp') || msg.includes('token is invalid')) {
+    return 'That 6-digit code is incorrect. Please check your email and try again.';
+  }
+  if (msg.includes('rate limit') || msg.includes('too many') || msg.includes('security purposes')) {
     return 'Too many attempts. Please wait a minute and try again.';
   }
   if (msg.includes('password')) {
@@ -528,7 +592,9 @@ async function hydrateSupabaseUser(user: { id: string; email?: string | null; is
     };
     if (verifiedAdmin) {
       void fetchScoreboardTotals();
+      void fetchAdminNotificationOverview();
     }
+    void loadNotificationPreferences();
   } catch {
     state = {
       ...state,
@@ -549,6 +615,165 @@ export async function fetchScoreboardTotals() {
     }
   } catch {
     // ignore
+  }
+}
+
+export async function loadNotificationPreferences() {
+  if (!supabase || !state.userId) {
+    state = { ...state, notificationPrefs: loadLocalNotifPrefs() };
+    emit();
+    return;
+  }
+  try {
+    const { data, error } = await supabase
+      .from('notification_preferences')
+      .select(
+        'email_enabled, whatsapp_enabled, whatsapp_consent_at, whatsapp_withdrawn_at, phone_e164, group_invites, expense_updates, settlement_reminders'
+      )
+      .eq('user_id', state.userId)
+      .maybeSingle();
+    if (!error && data) {
+      const next: NotificationPreferences = {
+        emailEnabled: data.email_enabled !== false,
+        whatsappEnabled: Boolean(data.whatsapp_enabled),
+        whatsappConsentAt: data.whatsapp_consent_at || null,
+        whatsappWithdrawnAt: data.whatsapp_withdrawn_at || null,
+        phoneE164: String(data.phone_e164 || ''),
+        groupInvites: data.group_invites !== false,
+        expenseUpdates: data.expense_updates !== false,
+        settlementReminders: data.settlement_reminders !== false,
+      };
+      state = { ...state, notificationPrefs: next };
+      emit();
+    }
+  } catch {
+    // graceful fallback when migration has not yet been applied
+  }
+}
+
+export async function saveNotificationPreferences(
+  patch: Partial<NotificationPreferences> & { phoneRaw?: string }
+): Promise<{ ok: boolean; error: string }> {
+  const merged: NotificationPreferences = {
+    ...state.notificationPrefs,
+    ...patch,
+  };
+  const phoneInput = patch.phoneRaw !== undefined ? patch.phoneRaw : merged.phoneE164;
+  const check = validateWhatsAppConsentUpdate({
+    whatsappEnabled: merged.whatsappEnabled,
+    phone: phoneInput,
+  });
+  if (!check.ok) {
+    return { ok: false, error: check.error };
+  }
+  const nowIso = new Date().toISOString();
+  const prevWa = state.notificationPrefs.whatsappEnabled;
+  const next: NotificationPreferences = {
+    ...merged,
+    phoneE164: check.phoneE164,
+    whatsappConsentAt:
+      merged.whatsappEnabled && !prevWa ? nowIso : state.notificationPrefs.whatsappConsentAt,
+    whatsappWithdrawnAt:
+      !merged.whatsappEnabled && prevWa ? nowIso : state.notificationPrefs.whatsappWithdrawnAt,
+  };
+
+  if (!supabase || !state.userId) {
+    saveLocalNotifPrefs(next);
+    state = { ...state, notificationPrefs: next };
+    emit();
+    setFlash('Notification preferences saved in this browser.');
+    return { ok: true, error: '' };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('upsert_notification_preferences', {
+      p_email_enabled: next.emailEnabled,
+      p_whatsapp_enabled: next.whatsappEnabled,
+      p_phone_e164: next.phoneE164,
+      p_group_invites: next.groupInvites,
+      p_expense_updates: next.expenseUpdates,
+      p_settlement_reminders: next.settlementReminders,
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: 'Could not save notification preferences right now. Make sure the onboarding SQL migration is applied.',
+      };
+    }
+    const saved: NotificationPreferences = data
+      ? {
+          emailEnabled: data.email_enabled !== false,
+          whatsappEnabled: Boolean(data.whatsapp_enabled),
+          whatsappConsentAt: data.whatsapp_consent_at || null,
+          whatsappWithdrawnAt: data.whatsapp_withdrawn_at || null,
+          phoneE164: String(data.phone_e164 || ''),
+          groupInvites: data.group_invites !== false,
+          expenseUpdates: data.expense_updates !== false,
+          settlementReminders: data.settlement_reminders !== false,
+        }
+      : next;
+    state = { ...state, notificationPrefs: saved };
+    emit();
+    setFlash(
+      !saved.whatsappEnabled && prevWa
+        ? 'WhatsApp notifications turned off and consent withdrawn.'
+        : 'Notification preferences saved.'
+    );
+    return { ok: true, error: '' };
+  } catch {
+    return { ok: false, error: 'Network error while saving preferences. Please try again.' };
+  }
+}
+
+export async function triggerWelcomeNotifications(): Promise<void> {
+  if (!supabase || !state.userId) return;
+  try {
+    await supabase.functions.invoke('send-welcome-notifications', {
+      body: { mode: 'welcome' },
+    });
+  } catch {
+    // Notification delivery failures must never block onboarding or login.
+  }
+}
+
+export async function fetchAdminNotificationOverview() {
+  if (!supabase || !state.isAdmin) return;
+  try {
+    const { data, error } = await supabase.rpc('admin_notification_overview');
+    if (!error && data && typeof data === 'object') {
+      state = {
+        ...state,
+        notificationOverview: data as AdminNotificationOverview,
+      };
+      emit();
+    }
+  } catch {
+    // ignore when migration is pending
+  }
+}
+
+export async function retryNotificationEvent(
+  eventId: string
+): Promise<{ ok: boolean; error: string; status?: string }> {
+  if (!supabase || !state.isAdmin) {
+    return { ok: false, error: 'Administrator access required.' };
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke('send-welcome-notifications', {
+      body: { mode: 'retry', eventId },
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: 'Could not retry notification. Confirm the Edge Function and provider secrets are configured.',
+      };
+    }
+    await fetchAdminNotificationOverview();
+    const resStatus =
+      data?.result?.email || data?.result?.whatsapp || data?.status || 'processed';
+    return { ok: true, error: '', status: String(resStatus) };
+  } catch {
+    return { ok: false, error: 'Network error while retrying notification.' };
   }
 }
 
@@ -671,6 +896,9 @@ export async function bootStore() {
           userEmail: null,
           isAnonymous: false,
           isAdmin: false,
+          pendingOtpEmail: '',
+          otpSentAt: null,
+          notificationOverview: null,
           scoreboard: null,
           syncState: 'saved',
           syncError: '',
@@ -723,27 +951,140 @@ export async function signInWithEmail(email: string, password: string): Promise<
   }
 }
 
-export async function signUpWithEmail(email: string, password: string, name: string): Promise<{ error: string; message?: string }> {
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  fullName: string,
+  phoneRaw = '',
+  whatsappConsent = false
+): Promise<{ error: string; message?: string; needsOtp?: boolean }> {
   const cleanEmail = email.trim().toLowerCase();
-  const cleanName = sanitizeText(name, 80);
-  if (!cleanName) return { error: 'Enter your name first.' };
+  const cleanName = sanitizeText(fullName, 80);
+  if (!cleanName) return { error: 'Enter your full name to continue.' };
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
+  const phoneCheck = normalizeOptionalPhone(phoneRaw);
+  if (phoneCheck.error) return { error: phoneCheck.error };
+  if (whatsappConsent && !phoneCheck.e164) {
+    return { error: 'Enter a valid phone number if you want WhatsApp updates, or leave the box unchecked.' };
+  }
   if (!password || password.length < 8) return { error: 'Use a password of at least 8 characters.' };
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
   try {
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
       password,
-      options: { data: { name: cleanName } },
+      options: {
+        data: {
+          name: cleanName,
+          full_name: cleanName,
+          phone_e164: phoneCheck.e164,
+          whatsapp_consent: Boolean(whatsappConsent && phoneCheck.e164),
+        },
+      },
     });
     if (error) return { error: mapAuthError(error) };
-    if (data.session?.user) {
-      updateProfile({ name: cleanName });
-      state = { ...state, route: { ...state.route, authMode: null, step: 1 } };
-      await hydrateSupabaseUser(data.session.user);
-      return { error: '' };
+
+    // Supabase returns an empty identities array for duplicate emails when enumeration protection is enabled.
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return { error: 'An account with this email already exists. Try signing in instead.' };
     }
-    return { error: '', message: 'Check your email to confirm your account before signing in.' };
+
+    if (data.session?.user) {
+      // Auto-confirmed environment (email verification disabled in project settings).
+      updateProfile({ name: cleanName, phone: phoneCheck.e164 });
+      state = {
+        ...state,
+        pendingOtpEmail: '',
+        otpSentAt: null,
+        route: { ...state.route, authMode: null, step: 1 },
+      };
+      await hydrateSupabaseUser(data.session.user);
+      void triggerWelcomeNotifications();
+      return { error: '', needsOtp: false };
+    }
+
+    state = {
+      ...state,
+      pendingOtpEmail: cleanEmail,
+      otpSentAt: Date.now(),
+      route: { ...state.route, authMode: 'verify_otp' },
+    };
+    emit(true);
+    return {
+      error: '',
+      needsOtp: true,
+      message: 'We sent a 6-digit verification code to your email.',
+    };
+  } catch (err) {
+    return { error: mapAuthError(err) };
+  }
+}
+
+export async function verifyEmailOtp(
+  email: string,
+  rawToken: string
+): Promise<{ error: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+  const code = rawToken.trim();
+  if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
+  const otpErr = validateOtpCode(code);
+  if (otpErr) return { error: otpErr };
+  if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
+
+  try {
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: code,
+      type: 'signup',
+    });
+    if (error || !data.user) return { error: mapAuthError(error) };
+
+    const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+    const metaName = sanitizeText(String(meta.full_name || meta.name || ''), 80);
+    const metaPhone = sanitizeText(String(meta.phone_e164 || ''), 24);
+    state = {
+      ...state,
+      pendingOtpEmail: '',
+      otpSentAt: null,
+      route: { ...state.route, authMode: null, step: 1 },
+    };
+    await hydrateSupabaseUser(data.user);
+    if (metaName || metaPhone) {
+      updateProfile({
+        ...(metaName ? { name: metaName } : {}),
+        ...(metaPhone ? { phone: metaPhone } : {}),
+      });
+    }
+    // Non-blocking welcome email (+ optional WhatsApp if opted in & configured)
+    void triggerWelcomeNotifications();
+    setFlash('Email verified! Welcome to Evenly.');
+    return { error: '' };
+  } catch (err) {
+    return { error: mapAuthError(err) };
+  }
+}
+
+export async function resendEmailOtp(
+  email: string
+): Promise<{ error: string; message?: string; sentAt?: number }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
+  if (!canResendOtp(state.otpSentAt, Date.now(), OTP_RESEND_COOLDOWN_SEC)) {
+    const wait = getResendRemainingSec(state.otpSentAt, Date.now(), OTP_RESEND_COOLDOWN_SEC);
+    return { error: `Please wait ${wait}s before requesting a new code.` };
+  }
+  if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
+
+  try {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+    });
+    if (error) return { error: mapAuthError(error) };
+    const sentAt = Date.now();
+    state = { ...state, pendingOtpEmail: cleanEmail, otpSentAt: sentAt };
+    emit();
+    return { error: '', message: 'A new 6-digit code has been sent to your email.', sentAt };
   } catch (err) {
     return { error: mapAuthError(err) };
   }
@@ -792,6 +1133,9 @@ export async function signOutAccount() {
     userEmail: null,
     isAnonymous: false,
     isAdmin: false,
+    pendingOtpEmail: '',
+    otpSentAt: null,
+    notificationOverview: null,
     scoreboard: null,
     route: { ...initialRoute, flash: 'Signed out safely.' },
   };
@@ -1042,7 +1386,7 @@ export function openDoc(doc: 'privacy' | 'terms' | null) {
   emit(true);
 }
 
-export function openAuthMode(mode: null | 'in' | 'forgot' | 'new') {
+export function openAuthMode(mode: RouteState['authMode']) {
   state = { ...state, route: { ...state.route, authMode: mode } };
   scrollTop();
   emit(true);
@@ -2149,6 +2493,9 @@ export async function eraseAllData() {
     userId: null,
     userEmail: null,
     isAdmin: false,
+    pendingOtpEmail: '',
+    otpSentAt: null,
+    notificationOverview: null,
     scoreboard: null,
     route: {
       ...initialRoute,

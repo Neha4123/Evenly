@@ -16,7 +16,7 @@ AI-powered expense splitting and smarter group settlements.
   <img src="https://img.shields.io/badge/React-19.0.1-176B50?style=flat-square&logo=react&logoColor=white" alt="React" />
   <img src="https://img.shields.io/badge/Vite-8.3.0-1F8A66?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-176B50?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
-  <img src="https://img.shields.io/badge/Unit%20Tests-15%2F15%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
+  <img src="https://img.shields.io/badge/Unit%20Tests-21%2F21%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
   <img src="https://img.shields.io/badge/Evenly%20Plus-Prototype%20Demo-0F4A38?style=flat-square" alt="Evenly Plus" />
 </p>
 
@@ -88,6 +88,18 @@ flowchart LR
 ```
 
 **Important:** Evenly tracks expenses, balances, and confirmations. Actual payments happen outside the app (for example, via UPI apps or cash). Both sides stay aligned through a two-step flow: the payer marks an amount as paid, and the receiver confirms once it lands.
+
+---
+
+## Onboarding & Notifications
+
+- **First-Time Registration:** Collects full name, email address, optional phone number, password, and an unchecked-by-default WhatsApp consent checkbox (*“Send me important updates and settlement reminders on WhatsApp.”*). No UPI ID, payment details, or subscription is required at signup.
+- **6-Digit Email OTP Verification:** Dedicated verification screen with the original Evenly logo, six individual digit boxes, auto-focus advancement, clipboard paste support, back button, resend countdown timer (60 seconds), and clear loading/error states. Uses Supabase Auth (`supabase.auth.verifyOtp` / `supabase.auth.resend`) with the custom template in `supabase/email-templates/confirm-signup-otp.html` (`{{ .Token }}`). Accounts are verified only after successful OTP validation; existing users sign in normally without triggering another welcome email.
+- **Original Evenly Logo Integration:** Reuses the exact existing `LogoMark` vector across signup, login, OTP verification, email templates, and optional WhatsApp headers. Exposed at `/public/evenly-logo.svg` for app display; host a PNG export over public HTTPS (for example, `https://YOUR_APP_DOMAIN/evenly-logo.png`) for email clients and WhatsApp Cloud API headers. Never use Base64 images or localhost URLs in emails.
+- **Branded Welcome Email (Supabase Edge Function + Resend):** Triggered automatically once per newly verified user via `supabase/functions/send-welcome-notifications` (`Subject: Welcome to Evenly! 💚`). Includes responsive green branding, centered logo (`alt="Evenly Logo"`), **Open Evenly** CTA button, and Evenly-only footer. Enforced idempotently via `welcome_email:<user_id>`.
+- **Optional WhatsApp Business API Welcome:** Only runs when the user provided a valid phone number, explicitly opted in, and official Meta WhatsApp Cloud API secrets are configured. Fails/skips gracefully without fake delivery confirmations or blocking registration.
+- **Notification Preferences:** Under **Settings → Notification preferences**, users control Email notifications, WhatsApp notifications (with one-click consent withdrawal), Group invitations, Expense updates, and Settlement reminders.
+- **Admin Notification Overview:** Server-gated inside the Admin dashboard (`admin_notification_overview()` RPC), showing user verification counts, provider submissions vs. confirmed deliveries, failures, masked user refs, and secure retry controls for failed welcome notifications.
 
 ---
 
@@ -218,16 +230,16 @@ The table below reflects only checks actually executed against the current codeb
 | Check | Command / Probe | Result | Details |
 | --- | --- | :---: | --- |
 | **Production Build** | `npm run build` (`vite build`) | ✅ Passed | Compiled cleanly with `sourcemap: false` |
-| **TypeScript Check** | `npm run lint` (`tsc --noEmit`) | ✅ Passed | 0 errors |
-| **Unit Tests** | `npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts` | ✅ Passed | **15 / 15 passed** across 2 suites (`ledger.test.ts`: 10, `plus.test.ts`: 5), 0 failed, 0 skipped |
+| **TypeScript Check** | `npm run lint` (`tsc --noEmit`) | ✅ Passed | 0 errors (`supabase/functions` excluded for Deno runtime) |
+| **Unit Tests** | `npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts` | ✅ Passed | **21 / 21 passed** across 3 suites (`ledger.test.ts`: 10, `onboarding.test.ts`: 6, `plus.test.ts`: 5), 0 failed, 0 skipped |
 | **Dependency Audit** | `bun audit` | ✅ Passed | 0 vulnerabilities (269 packages checked) |
 | **API Health Probe** | `GET /api/health` | ✅ Passed | `HTTP 200` (`aiConfigured: true`, `supabaseAuthRequired: true`) |
 | **API Auth Guard** | `POST /api/ai/ask` (no JWT) | ✅ Passed | `HTTP 401` (`not_signed_in`) |
 | **API CSRF Guard** | `POST /api/ai/ask` (spoofed `Origin`) | ✅ Passed | `HTTP 403` (`forbidden_origin`) |
 | **Code Coverage** | Not configured | ⚪ Not executed | No coverage reporter is configured in `package.json` |
-| **Live Auth / Multi-User RLS E2E** | Supabase live DB | ⚪ Blocked | Pending execution of `supabase/upgrade_existing.sql` in Supabase SQL Editor and live user credentials |
+| **Live Auth / OTP / Edge Function / RLS E2E** | Live Supabase + Resend + WhatsApp | ⚪ Blocked | Pending SQL migrations, Edge Function deployment, and provider secrets |
 
-> **Note:** Unit test results cover pure ledger math, FIFO aging, validation, sanitization, diff/rebase logic, receipt tax splitting, reminder generation, and settlement insight calculations.
+> **Note:** Unit test results cover pure ledger math, FIFO aging, validation, sanitization, diff/rebase logic, receipt tax splitting, reminder generation, settlement insights, phone E.164 normalization, 6-digit OTP validation/pasting, resend cooldown, public HTTPS logo checks, welcome email HTML/XSS escaping, and WhatsApp consent rules.
 
 ---
 
@@ -282,6 +294,8 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   │   ├── ledger.test.ts             # Unit tests for ledger logic (10 tests)
 │   │   ├── plus.ts                    # Pricing, item-wise split math, reminders & insights
 │   │   ├── plus.test.ts               # Unit tests for Evenly Plus logic (5 tests)
+│   │   ├── onboarding.ts              # Phone E.164, 6-digit OTP, welcome email & WhatsApp helpers
+│   │   ├── onboarding.test.ts         # Unit tests for onboarding & notification logic (6 tests)
 │   │   ├── avatarsData.ts             # Inline SVG avatar definitions
 │   │   ├── constants.ts               # App constants & status metadata
 │   │   ├── format.ts                  # Currency, date, UPI & WhatsApp URL formatters
@@ -290,6 +304,12 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   ├── index.css                      # Tailwind v4 import, theme tokens & motion styles
 │   └── main.tsx                       # React entry point
 ├── supabase/
+│   ├── email-templates/
+│   │   └── confirm-signup-otp.html    # 6-digit OTP Supabase Auth email template
+│   ├── functions/
+│   │   └── send-welcome-notifications/
+│   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
+│   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
 │   └── upgrade_existing.sql           # Non-destructive upgrade migration for existing DBs
 ├── EVENLY_SECURITY_AUDIT.md           # Detailed security & readiness audit report
@@ -343,10 +363,37 @@ VITE_TURNSTILE_KEY=""
 
 ### 3. Apply database schema (when using Supabase)
 
-- **New database:** Run `supabase/schema.sql` in the Supabase SQL Editor.
-- **Existing database:** Run `supabase/upgrade_existing.sql` in the Supabase SQL Editor to add admin allowlist sync, contacts, join requests, notices, logs, and RPCs non-destructively.
+- **New database:** Run `supabase/schema.sql`, then `supabase/onboarding_notifications.sql` in the Supabase SQL Editor.
+- **Existing database:** Run `supabase/upgrade_existing.sql`, then `supabase/onboarding_notifications.sql` in the Supabase SQL Editor to add notification preferences, immutable delivery tracking, WhatsApp consent timestamps, and `admin_notification_overview()`.
 
-### 4. Run locally
+### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)
+
+1. In **Supabase Dashboard → Authentication → Email Templates → Confirm signup**, paste the HTML from `supabase/email-templates/confirm-signup-otp.html` (uses `{{ .Token }}` for a 6-digit code instead of a link) and replace `https://YOUR_APP_DOMAIN/evenly-logo.png` with your public HTTPS logo URL.
+2. Deploy the Edge Function and configure server-side secrets (never prefix with `VITE_`):
+
+```bash
+supabase link --project-ref <YOUR_PROJECT_REF>
+supabase functions deploy send-welcome-notifications
+supabase secrets set \
+  RESEND_API_KEY="YOUR_RESEND_API_KEY" \
+  EMAIL_FROM="Evenly <welcome@yourdomain.com>" \
+  PUBLIC_APP_URL="https://YOUR_APP_DOMAIN" \
+  PUBLIC_LOGO_URL="https://YOUR_APP_DOMAIN/evenly-logo.png" \
+  ALLOWED_ORIGIN="https://YOUR_APP_DOMAIN"
+```
+
+Optional Meta WhatsApp Business Cloud API secrets (if omitted, WhatsApp stays gracefully disabled without blocking signup):
+
+```bash
+supabase secrets set \
+  WHATSAPP_ACCESS_TOKEN="YOUR_META_ACCESS_TOKEN" \
+  WHATSAPP_PHONE_NUMBER_ID="YOUR_PHONE_NUMBER_ID" \
+  WHATSAPP_API_VERSION="v21.0" \
+  WHATSAPP_WELCOME_TEMPLATE="YOUR_APPROVED_TEMPLATE_NAME" \
+  WHATSAPP_TEMPLATE_LANG="en"
+```
+
+### 5. Run locally
 
 ```bash
 npm run dev
@@ -354,12 +401,12 @@ npm run dev
 
 The app and API proxy start on `http://localhost:3000`.
 
-### 5. Build, type-check, and test
+### 6. Build, type-check, and test
 
 ```bash
 npm run lint
 npm run build
-npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts
+npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts
 ```
 
 ---

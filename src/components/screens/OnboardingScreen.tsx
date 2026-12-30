@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   createGroup,
   openAuthMode,
   openDoc,
+  resendEmailOtp,
   resetSampleData,
   sendPasswordReset,
   setRoute,
@@ -12,15 +13,34 @@ import {
   updateAccountPassword,
   updateProfile,
   useStore,
+  verifyEmailOtp,
 } from '../../store/evenlyStore';
 import { AVATARS } from '../../utils/avatarsData';
 import { TERMS_DATE } from '../../utils/constants';
+import {
+  extractOtpDigits,
+  getResendRemainingSec,
+  OTP_LENGTH,
+  OTP_RESEND_COOLDOWN_SEC,
+  sanitizeOtpDigit,
+  WHATSAPP_CONSENT_LABEL,
+} from '../../utils/onboarding';
 import { Avatar } from '../ui/Avatar';
 import { AuroraBg, Magnet } from '../ui/MotionBits';
 import { AgreeBoxes, Card, DocLinks, FieldError, FriendsInput, LogoMark, Title } from '../ui/Shared';
 
+function AuthLogoHeader({ subtitle }: { subtitle?: string }) {
+  return (
+    <div className="auth-brand-center">
+      <LogoMark />
+      <span className="auth-brand-name">evenly</span>
+      {subtitle ? <span className="small muted">{subtitle}</span> : null}
+    </div>
+  );
+}
+
 export function OnboardingScreen() {
-  const { data, route } = useStore();
+  const { data, route, pendingOtpEmail, otpSentAt } = useStore();
   const [name, setName] = useState(data.profile.name || '');
   const [phone, setPhone] = useState(data.profile.phone || '');
   const [upi, setUpi] = useState(data.profile.upi || '');
@@ -35,18 +55,229 @@ export function OnboardingScreen() {
 
   // Auth form fields
   const [email, setEmail] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [password, setPassword] = useState('');
-  const [isSignUp, setIsSignUp] = useState(false);
+  const isSignUp = route.authMode === 'signup';
+
+  // OTP verification state
+  const [otpDigits, setOtpDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
+  const [resendSec, setResendSec] = useState(0);
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+  const otpEmail = pendingOtpEmail || email;
+
+  useEffect(() => {
+    if (route.authMode !== 'verify_otp') return;
+    const tick = () => {
+      setResendSec(getResendRemainingSec(otpSentAt, Date.now(), OTP_RESEND_COOLDOWN_SEC));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [route.authMode, otpSentAt]);
+
+  useEffect(() => {
+    if (route.authMode === 'verify_otp') {
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      window.setTimeout(() => otpRefs.current[0]?.focus(), 80);
+    }
+  }, [route.authMode]);
+
+  if (route.authMode === 'verify_otp') {
+    const code = otpDigits.join('');
+
+    const handleOtpChange = (index: number, raw: string) => {
+      setErr('');
+      const digits = extractOtpDigits(raw);
+      if (digits.length > 1) {
+        const next = Array(OTP_LENGTH).fill('');
+        digits.split('').forEach((d, idx) => {
+          next[idx] = d;
+        });
+        setOtpDigits(next);
+        const focusIdx = Math.min(OTP_LENGTH - 1, digits.length - 1);
+        otpRefs.current[focusIdx]?.focus();
+        return;
+      }
+      const ch = sanitizeOtpDigit(raw);
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[index] = ch;
+        return next;
+      });
+      if (ch && index < OTP_LENGTH - 1) {
+        otpRefs.current[index + 1]?.focus();
+      }
+    };
+
+    const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+        e.preventDefault();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        otpRefs.current[index - 1]?.focus();
+      } else if (e.key === 'ArrowLeft' && index > 0) {
+        e.preventDefault();
+        otpRefs.current[index - 1]?.focus();
+      } else if (e.key === 'ArrowRight' && index < OTP_LENGTH - 1) {
+        e.preventDefault();
+        otpRefs.current[index + 1]?.focus();
+      }
+    };
+
+    const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+      const pasted = extractOtpDigits(e.clipboardData.getData('text'));
+      if (!pasted) return;
+      e.preventDefault();
+      setErr('');
+      const next = Array(OTP_LENGTH).fill('');
+      pasted.split('').forEach((d, idx) => {
+        next[idx] = d;
+      });
+      setOtpDigits(next);
+      otpRefs.current[Math.min(OTP_LENGTH - 1, pasted.length - 1)]?.focus();
+    };
+
+    const handleVerifySubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErr('');
+      setInfo('');
+      setBusy(true);
+      try {
+        const res = await verifyEmailOtp(otpEmail, code);
+        if (res.error) setErr(res.error);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const handleResend = async () => {
+      setErr('');
+      setInfo('');
+      setBusy(true);
+      try {
+        const res = await resendEmailOtp(otpEmail);
+        if (res.error) setErr(res.error);
+        else if (res.message) {
+          setInfo(res.message);
+          setResendSec(OTP_RESEND_COOLDOWN_SEC);
+        }
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    return (
+      <div className="stack">
+        <AuroraBg />
+        <div className="top">
+          <div className="mark">
+            <LogoMark />
+            <span>evenly</span>
+          </div>
+          <button
+            type="button"
+            className="link small"
+            onClick={() => {
+              setErr('');
+              setInfo('');
+              openAuthMode('signup');
+            }}
+          >
+            Back
+          </button>
+        </div>
+
+        <Card className="stack">
+          <AuthLogoHeader subtitle="Verify your email address" />
+          <Title text="Enter 6-digit code" focus={false} />
+          <p className="small muted">
+            We sent a 6-digit verification code to <strong>{otpEmail || 'your email'}</strong>.
+            Enter or paste it below to activate your account.
+          </p>
+
+          <form className="stack" onSubmit={(e) => void handleVerifySubmit(e)}>
+            <div className="otp-grid" role="group" aria-label="6-digit verification code">
+              {otpDigits.map((digit, idx) => (
+                <input
+                  key={idx}
+                  ref={(el) => {
+                    otpRefs.current[idx] = el;
+                  }}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                  maxLength={OTP_LENGTH}
+                  aria-label={`Digit ${idx + 1} of ${OTP_LENGTH}`}
+                  className="otp-box"
+                  data-filled={digit ? 'true' : 'false'}
+                  value={digit}
+                  onChange={(e) => handleOtpChange(idx, e.target.value)}
+                  onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                  onPaste={handleOtpPaste}
+                  disabled={busy}
+                />
+              ))}
+            </div>
+
+            <FieldError message={err} />
+            {info ? (
+              <p className="small pos" role="status">
+                {info}
+              </p>
+            ) : null}
+
+            <Magnet>
+              <button
+                type="submit"
+                className="btn wide"
+                disabled={busy || code.length !== OTP_LENGTH}
+              >
+                {busy ? 'Verifying…' : 'Verify & continue'}
+              </button>
+            </Magnet>
+          </form>
+
+          <div className="line small" style={{ justifyContent: 'space-between' }}>
+            <button
+              type="button"
+              className="link"
+              disabled={busy || resendSec > 0}
+              onClick={() => void handleResend()}
+            >
+              {resendSec > 0 ? `Resend code in ${resendSec}s` : 'Resend code'}
+            </button>
+            <button
+              type="button"
+              className="link muted"
+              onClick={() => {
+                setErr('');
+                setInfo('');
+                openAuthMode('in');
+              }}
+            >
+              Sign in instead
+            </button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   if (route.authMode) {
     const heading =
-      route.authMode === 'in'
-        ? isSignUp
-          ? 'Create your account'
-          : 'Sign in'
-        : route.authMode === 'forgot'
-          ? 'Reset password'
-          : 'Choose a new password';
+      route.authMode === 'signup'
+        ? 'Create your account'
+        : route.authMode === 'in'
+          ? 'Sign in'
+          : route.authMode === 'forgot'
+            ? 'Reset password'
+            : 'Choose a new password';
 
     const handleAuthSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -54,8 +285,14 @@ export function OnboardingScreen() {
       setInfo('');
       setBusy(true);
       try {
-        if (route.authMode === 'in' && isSignUp) {
-          const res = await signUpWithEmail(email, password, name);
+        if (route.authMode === 'signup') {
+          const res = await signUpWithEmail(
+            email,
+            password,
+            name,
+            signupPhone,
+            whatsappConsent
+          );
           if (res.error) setErr(res.error);
           else if (res.message) setInfo(res.message);
         } else if (route.authMode === 'in') {
@@ -95,6 +332,15 @@ export function OnboardingScreen() {
           </button>
         </div>
         <Card className="stack">
+          <AuthLogoHeader
+            subtitle={
+              route.authMode === 'signup'
+                ? 'Split expenses, not friendships.'
+                : route.authMode === 'in'
+                  ? 'Welcome back'
+                  : undefined
+            }
+          />
           <Title text={heading} focus={false} />
           {!isSupabaseConfigured ? (
             <>
@@ -107,16 +353,16 @@ export function OnboardingScreen() {
             </>
           ) : (
             <form className="stack" onSubmit={(e) => void handleAuthSubmit(e)}>
-              {route.authMode === 'in' && isSignUp ? (
+              {isSignUp ? (
                 <div className="field">
-                  <label htmlFor="auth-name">Your name</label>
+                  <label htmlFor="auth-name">Full name</label>
                   <input
                     id="auth-name"
                     type="text"
                     autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Asha"
+                    placeholder="e.g. Asha Menon"
                     required
                   />
                 </div>
@@ -137,6 +383,20 @@ export function OnboardingScreen() {
                 </div>
               ) : null}
 
+              {isSignUp ? (
+                <div className="field">
+                  <label htmlFor="auth-phone">Phone number (optional)</label>
+                  <input
+                    id="auth-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={signupPhone}
+                    onChange={(e) => setSignupPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                  />
+                </div>
+              ) : null}
+
               {route.authMode !== 'forgot' ? (
                 <div className="field">
                   <label htmlFor="auth-pw">
@@ -145,18 +405,40 @@ export function OnboardingScreen() {
                   <input
                     id="auth-pw"
                     type="password"
-                    autoComplete={isSignUp || route.authMode === 'new' ? 'new-password' : 'current-password'}
+                    autoComplete={
+                      isSignUp || route.authMode === 'new' ? 'new-password' : 'current-password'
+                    }
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={isSignUp || route.authMode === 'new' ? 'At least 8 characters' : 'Your password'}
+                    placeholder={
+                      isSignUp || route.authMode === 'new'
+                        ? 'At least 8 characters'
+                        : 'Your password'
+                    }
                     minLength={isSignUp || route.authMode === 'new' ? 8 : 6}
                     required
                   />
                 </div>
               ) : null}
 
+              {isSignUp ? (
+                <label className="consent-check" htmlFor="auth-wa-consent">
+                  <input
+                    id="auth-wa-consent"
+                    type="checkbox"
+                    checked={whatsappConsent}
+                    onChange={(e) => setWhatsappConsent(e.target.checked)}
+                  />
+                  <span>{WHATSAPP_CONSENT_LABEL}</span>
+                </label>
+              ) : null}
+
               <FieldError message={err} />
-              {info ? <p className="small pos" role="status">{info}</p> : null}
+              {info ? (
+                <p className="small pos" role="status">
+                  {info}
+                </p>
+              ) : null}
 
               <Magnet>
                 <button type="submit" className="btn wide" disabled={busy}>
@@ -167,20 +449,20 @@ export function OnboardingScreen() {
                       : route.authMode === 'new'
                         ? 'Save new password'
                         : isSignUp
-                          ? 'Create account'
+                          ? 'Create account & send code'
                           : 'Sign in'}
                 </button>
               </Magnet>
 
-              {route.authMode === 'in' ? (
+              {route.authMode === 'in' || route.authMode === 'signup' ? (
                 <div className="line small">
                   <button
                     type="button"
                     className="link"
                     onClick={() => {
-                      setIsSignUp((v) => !v);
                       setErr('');
                       setInfo('');
+                      openAuthMode(isSignUp ? 'in' : 'signup');
                     }}
                   >
                     {isSignUp ? 'Already have an account?' : 'Create an account'}
@@ -270,8 +552,7 @@ export function OnboardingScreen() {
               className="btn wide"
               onClick={() => {
                 if (isSupabaseConfigured) {
-                  setIsSignUp(true);
-                  openAuthMode('in');
+                  openAuthMode('signup');
                 } else {
                   setRoute({ step: 1 });
                 }
@@ -284,7 +565,6 @@ export function OnboardingScreen() {
             type="button"
             className="btn ghost wide"
             onClick={() => {
-              setIsSignUp(false);
               openAuthMode('in');
             }}
           >
@@ -312,15 +592,33 @@ export function OnboardingScreen() {
           </div>
           <div className="field">
             <label htmlFor="ob-name">Your name</label>
-            <input id="ob-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Asha" />
+            <input
+              id="ob-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Asha"
+            />
           </div>
           <div className="field">
             <label htmlFor="ob-phone">WhatsApp number (optional)</label>
-            <input id="ob-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" />
+            <input
+              id="ob-phone"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="98765 43210"
+            />
           </div>
           <div className="field">
             <label htmlFor="ob-upi">UPI ID (optional)</label>
-            <input id="ob-upi" type="text" value={upi} onChange={(e) => setUpi(e.target.value)} placeholder="name@bank" />
+            <input
+              id="ob-upi"
+              type="text"
+              value={upi}
+              onChange={(e) => setUpi(e.target.value)}
+              placeholder="name@bank"
+            />
           </div>
           <AgreeBoxes
             privacy={privacy}
