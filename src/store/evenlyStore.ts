@@ -1076,7 +1076,7 @@ export function activateDemoPlus(plan: PlusPlan) {
   state = { ...state, plusDemo: next };
   emit();
   setFlash(
-    `Evenly Plus Demo (${safePlan === 'yearly' ? 'Yearly · ₹799/yr' : 'Monthly · ₹99/mo'}) unlocked — prototype only, no real payment collected.`
+    `Evenly Plus Demo (${safePlan === 'yearly' ? 'Yearly · ₹799/yr' : 'Monthly · ₹99/mo'}) unlocked — no real payment collected.`
   );
 }
 

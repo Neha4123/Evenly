@@ -15,7 +15,7 @@ import {
   YEARLY_SAVINGS_RS,
 } from './plus.ts';
 
-describe('Evenly Plus prototype logic', () => {
+describe('Evenly Plus pricing and tools logic', () => {
   it('calculates exact proposed pricing and ₹389 yearly savings', () => {
     assert.equal(PLUS_PLANS.monthly.priceRs, 99);
     assert.equal(PLUS_PLANS.yearly.priceRs, 799);

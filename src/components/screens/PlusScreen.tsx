@@ -118,7 +118,7 @@ export function PlusScreen() {
             Pick your Evenly Plus plan
           </h1>
           <p className="small muted">
-            Proposed subscription pricing for this prototype. Nothing will be charged.
+            Proposed subscription pricing. Nothing will be charged.
           </p>
 
           <div className="stack" style={{ gap: 12 }}>
@@ -248,7 +248,7 @@ export function PlusScreen() {
       <div className="phero">
         <DotGrid className="dotsbg" />
         <div className="eyebrow" style={{ color: '#9fcdb8' }}>
-          Evenly Plus · Prototype
+          Evenly Plus
         </div>
         <h1 className="title" style={{ color: '#f7f7f2', marginTop: 6 }}>
           <FocusIn text="Settle faster, smarter, and less awkwardly." />
@@ -333,7 +333,7 @@ export function PlusScreen() {
 
           <div className="head" style={{ gap: 8 }}>
             <span className="plus-badge">
-              {plusDemo.active ? 'Plus Demo Active' : 'Recommended Prototype'}
+              {plusDemo.active ? 'Plus Demo Active' : 'Recommended'}
             </span>
             {activePlan.savingsRs > 0 ? (
               <span className="plus-save">Save ₹{activePlan.savingsRs}</span>
@@ -353,7 +353,7 @@ export function PlusScreen() {
               <span className="plus-cadence">{activePlan.cadence}</span>
             </div>
             <p className="small muted" style={{ marginTop: 4 }}>
-              {activePlan.sublabel} · Prototype only, no real charge
+              {activePlan.sublabel}
             </p>
           </div>
 
