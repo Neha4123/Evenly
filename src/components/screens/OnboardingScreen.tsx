@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   createGroup,
+  getSignupDraft,
   openAuthMode,
   openDoc,
   resendEmailOtp,
@@ -11,11 +12,18 @@ import {
   signUpWithEmail,
   updateAccountPassword,
   updateProfile,
+  updateSignupDraft,
   useStore,
   verifyEmailOtp,
 } from '../../store/evenlyStore';
 import { AVATARS } from '../../utils/avatarsData';
 import { TERMS_DATE } from '../../utils/constants';
+import {
+  CONSENT_REQUIRED_ERROR,
+  PRIVACY_VERSION,
+  TERMS_VERSION,
+  validateSignupConsent,
+} from '../../utils/legal';
 import {
   extractOtpDigits,
   getResendRemainingSec,
@@ -26,38 +34,76 @@ import {
 } from '../../utils/onboarding';
 import { Avatar } from '../ui/Avatar';
 import { AuroraBg, Magnet } from '../ui/MotionBits';
-import { AgreeBoxes, Card, DocLinks, FieldError, FriendsInput, LogoMark, Title } from '../ui/Shared';
+import {
+  AgreeBoxes,
+  Card,
+  DocLinks,
+  FieldError,
+  FriendsInput,
+  LogoMark,
+  Title,
+  UnifiedConsentCheckbox,
+} from '../ui/Shared';
 
-function AuthLogoHeader({ subtitle }: { subtitle?: string }) {
+function AuthLogoHeader() {
   return (
     <div className="auth-brand-center">
       <LogoMark />
       <span className="auth-brand-name">evenly</span>
-      {subtitle ? <span className="small muted">{subtitle}</span> : null}
     </div>
   );
 }
 
 export function OnboardingScreen() {
   const { data, route, pendingOtpEmail, otpSentAt } = useStore();
-  const [name, setName] = useState(data.profile.name || '');
+  const initialDraft = getSignupDraft();
+  const [name, setName] = useState(initialDraft.name || data.profile.name || '');
   const [phone, setPhone] = useState(data.profile.phone || '');
   const [upi, setUpi] = useState(data.profile.upi || '');
   const [avatarK, setAvatarK] = useState(data.profile.avatar.k ?? 10);
-  const [privacy, setPrivacy] = useState(false);
-  const [terms, setTerms] = useState(false);
+  const [privacy, setPrivacy] = useState(initialDraft.legalAccepted);
+  const [terms, setTerms] = useState(initialDraft.legalAccepted);
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
 
-  // Auth form fields
-  const [email, setEmail] = useState('');
-  const [signupPhone, setSignupPhone] = useState('');
-  const [whatsappConsent, setWhatsappConsent] = useState(false);
-  const [password, setPassword] = useState('');
+  // Auth form fields (restored from in-memory draft when returning from Terms/Privacy)
+  const [email, setEmail] = useState(initialDraft.email);
+  const [signupPhone, setSignupPhone] = useState(initialDraft.phone);
+  const [whatsappConsent, setWhatsappConsent] = useState(initialDraft.whatsappConsent);
+  const [password, setPassword] = useState(initialDraft.password);
+  const [legalAccepted, setLegalAccepted] = useState(initialDraft.legalAccepted);
   const isSignUp = route.authMode === 'signup';
+
+  const setNameTracked = (val: string) => {
+    setName(val);
+    if (isSignUp) updateSignupDraft({ name: val });
+  };
+  const setEmailTracked = (val: string) => {
+    setEmail(val);
+    if (isSignUp) updateSignupDraft({ email: val });
+  };
+  const setSignupPhoneTracked = (val: string) => {
+    setSignupPhone(val);
+    updateSignupDraft({ phone: val });
+  };
+  const setPasswordTracked = (val: string) => {
+    setPassword(val);
+    if (isSignUp) updateSignupDraft({ password: val });
+  };
+  const setWhatsappTracked = (val: boolean) => {
+    setWhatsappConsent(val);
+    updateSignupDraft({ whatsappConsent: val });
+  };
+  const setLegalTracked = (val: boolean) => {
+    setLegalAccepted(val);
+    setPrivacy(val);
+    setTerms(val);
+    updateSignupDraft({ legalAccepted: val });
+    if (val && err === CONSENT_REQUIRED_ERROR) setErr('');
+  };
 
   // OTP verification state
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
@@ -192,11 +238,10 @@ export function OnboardingScreen() {
         </div>
 
         <Card className="stack">
-          <AuthLogoHeader subtitle="Verify your email address" />
+          <AuthLogoHeader />
           <Title text="Enter 6-digit code" focus={false} />
           <p className="small muted">
-            We sent a 6-digit verification code to <strong>{otpEmail || 'your email'}</strong>.
-            Enter or paste it below to activate your account.
+            Sent to <strong>{otpEmail || 'your email'}</strong>. Enter it below to verify.
           </p>
 
           <form className="stack" onSubmit={(e) => void handleVerifySubmit(e)}>
@@ -280,8 +325,16 @@ export function OnboardingScreen() {
 
     const handleAuthSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
+      if (busy) return;
       setErr('');
       setInfo('');
+      if (route.authMode === 'signup') {
+        const consentCheck = validateSignupConsent(legalAccepted);
+        if (!consentCheck.ok) {
+          setErr(CONSENT_REQUIRED_ERROR);
+          return;
+        }
+      }
       setBusy(true);
       try {
         if (route.authMode === 'signup') {
@@ -290,7 +343,8 @@ export function OnboardingScreen() {
             password,
             name,
             signupPhone,
-            whatsappConsent
+            whatsappConsent,
+            legalAccepted
           );
           if (res.error) setErr(res.error);
           else if (res.message) setInfo(res.message);
@@ -331,16 +385,15 @@ export function OnboardingScreen() {
           </button>
         </div>
         <Card className="stack">
-          <AuthLogoHeader
-            subtitle={
-              route.authMode === 'signup'
-                ? 'Split expenses, not friendships.'
-                : route.authMode === 'in'
-                  ? 'Welcome back'
-                  : undefined
-            }
-          />
+          <AuthLogoHeader />
           <Title text={heading} focus={false} />
+          {route.authMode === 'signup' || route.authMode === 'in' ? (
+            <p className="small muted" style={{ margin: '-4px 0 2px' }}>
+              {route.authMode === 'signup'
+                ? 'Split expenses, not friendships.'
+                : 'Welcome back.'}
+            </p>
+          ) : null}
           {!isSupabaseConfigured ? (
             <p className="small muted">
               Live email sign-in isn&apos;t connected on this deployment yet. Add{' '}
@@ -357,7 +410,7 @@ export function OnboardingScreen() {
                     type="text"
                     autoComplete="name"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setNameTracked(e.target.value)}
                     placeholder="e.g. Asha Menon"
                     required
                   />
@@ -372,7 +425,7 @@ export function OnboardingScreen() {
                     type="email"
                     autoComplete="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => setEmailTracked(e.target.value)}
                     placeholder="you@example.com"
                     required
                   />
@@ -387,7 +440,7 @@ export function OnboardingScreen() {
                     type="tel"
                     autoComplete="tel"
                     value={signupPhone}
-                    onChange={(e) => setSignupPhone(e.target.value)}
+                    onChange={(e) => setSignupPhoneTracked(e.target.value)}
                     placeholder="+91 98765 43210"
                   />
                 </div>
@@ -405,7 +458,7 @@ export function OnboardingScreen() {
                       isSignUp || route.authMode === 'new' ? 'new-password' : 'current-password'
                     }
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => setPasswordTracked(e.target.value)}
                     placeholder={
                       isSignUp || route.authMode === 'new'
                         ? 'At least 8 characters'
@@ -423,10 +476,19 @@ export function OnboardingScreen() {
                     id="auth-wa-consent"
                     type="checkbox"
                     checked={whatsappConsent}
-                    onChange={(e) => setWhatsappConsent(e.target.checked)}
+                    onChange={(e) => setWhatsappTracked(e.target.checked)}
                   />
                   <span>{WHATSAPP_CONSENT_LABEL}</span>
                 </label>
+              ) : null}
+
+              {isSignUp ? (
+                <UnifiedConsentCheckbox
+                  id="auth-legal-consent"
+                  checked={legalAccepted}
+                  onChange={setLegalTracked}
+                  onOpenDoc={(d) => openDoc(d)}
+                />
               ) : null}
 
               <FieldError message={err} />
@@ -437,7 +499,11 @@ export function OnboardingScreen() {
               ) : null}
 
               <Magnet>
-                <button type="submit" className="btn wide" disabled={busy}>
+                <button
+                  type="submit"
+                  className="btn wide"
+                  disabled={busy || (isSignUp && !legalAccepted)}
+                >
                   {busy
                     ? 'Working…'
                     : route.authMode === 'forgot'
@@ -494,6 +560,9 @@ export function OnboardingScreen() {
             </form>
           )}
         </Card>
+        <div className="legal-footer">
+          <DocLinks onOpen={(d) => openDoc(d)} />
+        </div>
       </div>
     );
   }
@@ -516,29 +585,34 @@ export function OnboardingScreen() {
 
       {route.step === 0 ? (
         <div className="stack">
-          <Title text="Split the bill and settle it within a week." />
-          <p className="muted">
-            Track shared trips, flats, and dinners with calm 7-day reminders and zero awkward chasing.
+          <Title text="Settle shared bills in 7 days — without chasing friends." />
+          <p className="muted" style={{ marginTop: -4 }}>
+            Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
+            and travel groups.
           </p>
           <Card className="how">
             <div>
               <span>
-                <strong>Add a bill</strong> — Equal, by amount, %, shares, or item.
+                <strong>Create or join a group</strong> — Invite friends with an 8-character code or
+                WhatsApp link.
               </span>
             </div>
             <div>
               <span>
-                <strong>Track the 7-day bar</strong> — See what’s fresh, due soon, or overdue.
+                <strong>Split any bill your way</strong> — Equal, exact amount, %, shares, or
+                itemised splits.
               </span>
             </div>
             <div>
               <span>
-                <strong>Remind politely</strong> — Ready-to-send WhatsApp messages.
+                <strong>Track your 7-day window</strong> — Clear settlement progress without awkward
+                follow-ups.
               </span>
             </div>
             <div>
               <span>
-                <strong>Confirm once received</strong> — Balances stay honest and clear.
+                <strong>Confirm receipts together</strong> — Payers mark paid and receivers confirm
+                once money lands.
               </span>
             </div>
           </Card>
@@ -622,13 +696,14 @@ export function OnboardingScreen() {
           <button
             type="button"
             className="btn wide"
+            disabled={!privacy || !terms}
             onClick={() => {
               if (!name.trim()) {
                 setErr('Enter your name to continue.');
                 return;
               }
               if (!privacy || !terms) {
-                setErr('Please tick both agreement boxes to continue.');
+                setErr(CONSENT_REQUIRED_ERROR);
                 return;
               }
               const upiErr = updateProfile({
@@ -636,7 +711,12 @@ export function OnboardingScreen() {
                 phone: phone.trim(),
                 upi: upi.trim(),
                 avatar: { k: avatarK },
-                agreed: { version: TERMS_DATE, at: Date.now() },
+                agreed: {
+                  version: TERMS_DATE,
+                  at: Date.now(),
+                  termsVersion: TERMS_VERSION,
+                  privacyVersion: PRIVACY_VERSION,
+                },
               });
               if (upiErr) {
                 setErr(upiErr);

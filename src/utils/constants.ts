@@ -55,7 +55,7 @@ export const BELL_PATH =
 
 export const SPLIT_COLORS = ['#176B50', '#C9E4D6', '#6A52B8', '#E0B354', '#33486B', '#E9A995'];
 
-export const TERMS_DATE = '2026-12-24';
+export const TERMS_DATE = '2026-12-30';
 
 export const LEGAL_CONFIG = {
   name: 'Neha R',
@@ -63,6 +63,9 @@ export const LEGAL_CONFIG = {
   email: 'neha.r.connect@gmail.com',
   law: 'India',
   minAge: '18',
+  termsVersion: 'v1.0',
+  privacyVersion: 'v1.0',
+  lastUpdated: '30 December 2026',
 };
 
 export const IS_MOBILE =

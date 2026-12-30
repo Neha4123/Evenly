@@ -3,6 +3,7 @@ import { AlertsScreen } from './components/screens/AlertsScreen';
 import { AnalyticsScreen } from './components/screens/AnalyticsScreen';
 import { AssistantScreen } from './components/screens/AssistantScreen';
 import { CalculatorScreen } from './components/screens/CalculatorScreen';
+import { ConsentGateScreen } from './components/screens/ConsentGateScreen';
 import { ExpenseDetailScreen } from './components/screens/ExpenseDetailScreen';
 import { ExpenseFormScreen } from './components/screens/ExpenseFormScreen';
 import { GroupDetailScreen } from './components/screens/GroupDetailScreen';
@@ -72,6 +73,8 @@ function EvenlyShell() {
     undoAvailable,
     enterTick,
     authChecked,
+    consentGateReason,
+    consentCheckDone,
     userId,
     viewingAsRegularUser,
     samplePreviewActive,
@@ -90,6 +93,8 @@ function EvenlyShell() {
   const unread = getUnreadCount();
   const inSheet = Boolean(route.sheet);
   const needsSignIn = isSupabaseConfigured && !userId;
+  const needsConsentGate =
+    isSupabaseConfigured && Boolean(userId) && consentCheckDone && consentGateReason !== 'none';
 
   let body: React.ReactNode;
   if (route.doc) {
@@ -102,8 +107,10 @@ function EvenlyShell() {
         <ShimmerBlock height={44} radius={14} />
       </div>
     );
-  } else if (needsSignIn || !data.profile.onboarded || route.authMode) {
+  } else if (needsSignIn || (!needsConsentGate && (!data.profile.onboarded || route.authMode))) {
     body = <OnboardingScreen />;
+  } else if (needsConsentGate) {
+    body = <ConsentGateScreen />;
   } else if (route.sheet === 'expense') {
     body = <ExpenseFormScreen />;
   } else if (route.sheet === 'detail' && route.groupId && route.expenseId) {
@@ -130,7 +137,13 @@ function EvenlyShell() {
   }
 
   const showChrome =
-    !route.doc && (!isSupabaseConfigured || authChecked) && !needsSignIn && data.profile.onboarded && !route.authMode && !inSheet;
+    !route.doc &&
+    (!isSupabaseConfigured || authChecked) &&
+    !needsSignIn &&
+    !needsConsentGate &&
+    data.profile.onboarded &&
+    !route.authMode &&
+    !inSheet;
   const adminAuthorized = isAuthorizedAdmin();
 
   return (

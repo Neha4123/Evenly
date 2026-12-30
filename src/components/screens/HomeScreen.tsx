@@ -105,51 +105,51 @@ export function HomeScreen() {
     const claim = openPairs.find((x) => x.p.inClaim > 0);
     if (claim) {
       return {
-        label: 'Confirm a payment',
-        body: `${claim.p.name} marked ${fmt(claim.p.inClaim)} as paid in ${claim.g.name}. Confirm once it reaches your account.`,
-        cta: 'Review payment',
+        label: 'Waiting for your confirmation',
+        body: `${claim.p.name} marked ${fmt(claim.p.inClaim)} as paid in ${claim.g.name}. Confirm once you see it in your bank or UPI app.`,
+        cta: 'Review & confirm',
         onClick: () => openGroup(claim.g.id),
       };
     }
     const payLate = openPairs.find((x) => x.p.net < 0 && x.p.state === 'overdue');
     if (payLate) {
       return {
-        label: 'Past 7 days · You owe',
-        body: `Your ${fmt(Math.abs(payLate.p.net))} with ${payLate.p.name} in ${payLate.g.name} is on day ${payLate.p.days}. Settle when you can.`,
-        cta: 'Settle now',
+        label: 'Past 7-day settlement window',
+        body: `You owe ${payLate.p.name} ${fmt(Math.abs(payLate.p.net))} in ${payLate.g.name} (started ${payLate.p.days} days ago).`,
+        cta: 'Pay & mark settled',
         onClick: () => openGroup(payLate.g.id),
       };
     }
     const remindLate = openPairs.find((x) => x.p.net > 0 && x.p.state === 'overdue');
     if (remindLate) {
       return {
-        label: 'Past 7 days · Send a nudge',
-        body: `${remindLate.p.name} owes ${fmt(remindLate.p.net)} in ${remindLate.g.name}. Want a calm reminder message?`,
-        cta: 'Write a reminder',
+        label: 'Friendly follow-up ready',
+        body: `${remindLate.p.name} still owes you ${fmt(remindLate.p.net)} in ${remindLate.g.name} after ${remindLate.p.days} days.`,
+        cta: 'Draft a polite reminder',
         onClick: () => openAssistant('remind', remindLate.g.id, remindLate.p.other),
       };
     }
     const oweOpen = openPairs.find((x) => x.p.net < 0);
     if (oweOpen) {
       return {
-        label: 'Keep it within 7 days',
+        label: 'Open balance within 7 days',
         body: `You owe ${oweOpen.p.name} ${fmt(Math.abs(oweOpen.p.net))} in ${oweOpen.g.name}.`,
-        cta: 'Open balance',
+        cta: 'Open group balance',
         onClick: () => openGroup(oweOpen.g.id),
       };
     }
     const owedOpen = openPairs.find((x) => x.p.net > 0);
     if (owedOpen) {
       return {
-        label: 'Friendly nudge',
-        body: `${owedOpen.p.name} owes ${fmt(owedOpen.p.net)} in ${owedOpen.g.name}.`,
-        cta: 'Write a reminder',
+        label: 'Owed to you',
+        body: `${owedOpen.p.name} owes you ${fmt(owedOpen.p.net)} in ${owedOpen.g.name}.`,
+        cta: 'Write a friendly reminder',
         onClick: () => openAssistant('remind', owedOpen.g.id, owedOpen.p.other),
       };
     }
     return {
-      label: 'Evenly assistant',
-      body: 'Everything looks calm. Ask for a summary or add your next shared bill.',
+      label: 'All settled up',
+      body: 'Everything is clear right now. Ask the assistant for a quick summary or add a new expense.',
       cta: 'Ask the assistant',
       onClick: () => openAssistant('ask'),
     };
@@ -194,11 +194,11 @@ export function HomeScreen() {
 
       {isAnonymous ? (
         <div className="banner">
-          <strong>Your account is only in this browser.</strong>{' '}
+          <strong>Saved only in this browser.</strong>{' '}
           <button type="button" className="link" onClick={() => openMoreSub('settings')}>
-            Add email &amp; password
+            Add an email &amp; password in Settings
           </button>{' '}
-          so you never lose your groups.
+          to sync across devices.
         </div>
       ) : null}
 
@@ -258,7 +258,7 @@ export function HomeScreen() {
         >
           <span className="eyebrow">Pending</span>
           <div className="v num">{summary.pendingCount}</div>
-          <span className="small muted">open balances</span>
+          <span className="small muted">balances to clear</span>
         </SpotlightCard>
 
         <SpotlightCard
@@ -271,7 +271,7 @@ export function HomeScreen() {
         >
           <span className="eyebrow">Completed</span>
           <div className="v num">{summary.completedCount}</div>
-          <span className="small muted">confirmed</span>
+          <span className="small muted">confirmed settlements</span>
         </SpotlightCard>
 
         <div className="span2">
@@ -287,9 +287,6 @@ export function HomeScreen() {
           <div className="acts">
             <button type="button" className="btn sm" onClick={suggested.onClick}>
               {suggested.cta}
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => openAssistant('ask')}>
-              Ask assistant
             </button>
           </div>
         </Card>
@@ -328,7 +325,7 @@ export function HomeScreen() {
           <GroupList groups={data.groups.slice(0, 3)} netOf={groupNet} />
         ) : (
           <Card>
-            <p className="muted">No groups yet. Create your first group to start splitting bills.</p>
+            <p className="muted">No groups yet. Create your first group to start splitting bills with friends.</p>
           </Card>
         )}
       </div>
@@ -342,14 +339,16 @@ export function HomeScreen() {
 
       {route.showPlusPop ? (
         <Modal
-          title="Evenly Plus"
+          title="Upgrade to Evenly Plus"
           onClose={() => {
             markDailyPopShown(userId);
             setRoute({ showPlusPop: false });
           }}
         >
           <p className="muted" style={{ margin: 0 }}>
-            Scan receipts, split by item, and send smarter reminders — from {PLUS_PLANS.monthly.priceDisplay}{PLUS_PLANS.monthly.cadence}.
+            Unlock AI receipt scanning, item-wise splitting, personalized payment reminders, and smart
+            settlement insights starting at {PLUS_PLANS.monthly.priceDisplay}{PLUS_PLANS.monthly.cadence} (or{' '}
+            {PLUS_PLANS.yearly.priceDisplay}{PLUS_PLANS.yearly.cadence}).
           </p>
           <div className="acts">
             <button
@@ -361,7 +360,7 @@ export function HomeScreen() {
                 openMoreSub('plus');
               }}
             >
-              Explore Plus
+              Explore Evenly Plus
             </button>
             <button
               type="button"
@@ -371,7 +370,7 @@ export function HomeScreen() {
                 setRoute({ showPlusPop: false });
               }}
             >
-              Not now
+              Maybe later
             </button>
           </div>
         </Modal>

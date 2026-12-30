@@ -409,14 +409,32 @@ The app and API proxy start on `http://localhost:3000`.
 ```bash
 npm run lint
 npm run build
-npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts src/utils/adminAuth.test.ts
+npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts src/utils/adminAuth.test.ts src/utils/navigation.test.ts src/utils/legal.test.ts
 ```
+
+---
+
+## Privacy, Consent & User Trust
+
+Evenly is built around clear, transparent handling of shared expense records, age eligibility, and user trust:
+
+- **Terms of Use & Privacy Policy:** Dedicated, responsive, light/dark-mode pages at `/terms` and `/privacy` (Last updated: `30 December 2026`, versions `v1.0`) accessible before and after sign-in, with History API back navigation that preserves the in-progress signup form in memory (without saving passwords to `localStorage`).
+- **Mandatory Signup Consent & 18+ Eligibility:** All signup flows display an initially unchecked, mandatory checkbox immediately above the create-account/continue button: *"I confirm that I am at least 18 years old and agree to Evenly’s Terms of Use and Privacy Policy."* Submission is blocked unless accepted. Returning users who already accepted the active version are not prompted repeatedly.
+- **Dedicated Consent Gate (OAuth & Policy Updates):** Signed-in accounts missing a current consent record or holding an outdated policy version are routed to a focused consent gate before accessing protected application screens.
+- **Versioned Consent Storage & RLS:** Run `supabase/legal_consent_migration.sql` in the Supabase SQL Editor (idempotent; safe to re-run). It creates `public.user_consents` with a unique `(user_id, terms_version, privacy_version)` index, strict Row Level Security (`auth.uid() = user_id` for reads/inserts; updates/deletes blocked from client roles), the authenticated `record_user_consent()` and `get_my_latest_consent()` RPCs, and the `init_consent_from_signup()` trigger on `auth.users` so consent is recorded only when account creation succeeds.
+- **Payment Verification Limitations:** Evenly never processes, holds, transfers, or guarantees payments. UPI links only open the user's chosen payment app—users should always verify incoming money directly in their bank or UPI app before confirming a settlement.
+- **AI Transparency:** AI features process limited expense context (with email addresses, UPI IDs, and phone numbers stripped via `redactPii()` on balance summaries) to assist with summaries, parsing, and reminders. Users should always review AI suggestions before sharing or confirming balances.
+- **Account Deletion:** Settings → **Account & Privacy** provides a confirmation dialog explaining that personal profile details are removed while shared group records may remain visible in anonymised form (`Former member`) for other group members. `POST /api/account/delete` executes `erase_me()` under the authenticated user's JWT and permanently removes the Supabase Auth login record when the optional server-only `SUPABASE_SERVICE_ROLE_KEY` is configured; if that secret is absent, it honestly reports profile erasure/anonymisation and provides a direct support request email (`neha.r.connect@gmail.com`).
+- **Environment Variables (names only — never store secret values in client code):**
+  - `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` (public client config)
+  - `SUPABASE_SERVICE_ROLE_KEY` (optional, **server-side only** — enables automatic full Auth account deletion via `/api/account/delete`)
+  - `GEMINI_API_KEY` (optional, server-side only)
 
 ---
 
 ## Security & Privacy
 
-- **Server-side API protection:** `/api/ai/*` endpoints enforce Supabase JWT verification (`401` when unauthenticated), same-origin / `APP_URL` CSRF checks (`403` on spoofed origins), recursive prototype-pollution key rejection (`400`), bounded rate limiting, and JPEG/PNG/WebP magic-byte image validation on receipt scans.
+- **Server-side API protection:** `/api/ai/*`, `/api/consent`, and `/api/account/delete` enforce Supabase JWT verification (`401` when unauthenticated), same-origin / `APP_URL` CSRF checks (`403` on spoofed origins), recursive prototype-pollution key rejection (`400`), bounded rate limiting, and JPEG/PNG/WebP magic-byte image validation on receipt scans.
 - **Hardened HTTP headers:** Express applies Content-Security-Policy (iframe-compatible), production HSTS, `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: no-store` on API responses; Vite builds disable production sourcemaps.
 - **Privacy before AI prompts:** `redactPii()` strips email addresses, UPI IDs, and phone numbers before forwarding expense summaries to Gemini.
 - **Row-Level Security:** All 17 PostgreSQL tables in `supabase/schema.sql` enable RLS, and admin access is restricted exclusively to Neha R (`neha.r.connect@gmail.com`) via `supabase/enforce_single_admin.sql`, `admin_allowlist`, `is_admin()`, and server-verified email confirmation.

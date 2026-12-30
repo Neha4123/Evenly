@@ -4,12 +4,13 @@ import {
   getUnreadCount,
   openAlerts,
   openAssistant,
+  openDoc,
   openMoreSub,
   useStore,
 } from '../../store/evenlyStore';
 import { BELL_PATH, SPARK_PATH } from '../../utils/constants';
 import { Avatar } from '../ui/Avatar';
-import { Card, MenuList, Title } from '../ui/Shared';
+import { Card, DocLinks, MenuList, Title } from '../ui/Shared';
 
 const ICONS = {
   star: 'M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14 2 9.27l7.1-1.01z',
@@ -95,6 +96,10 @@ export function ProfileScreen() {
       </Card>
 
       <MenuList items={items} />
+
+      <div className="legal-footer">
+        <DocLinks onOpen={(d) => openDoc(d)} />
+      </div>
     </div>
   );
 }

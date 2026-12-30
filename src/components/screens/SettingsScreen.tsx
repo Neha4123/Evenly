@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
-import { LogOut } from 'lucide-react';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import React, { useRef, useState } from 'react';
+import { Bell, FileText, Lock, LogOut, Mail, Trash2 } from 'lucide-react';
 import {
+  deleteMyAccount,
+  dropUiOverlay,
   effectiveIsAdmin,
-  eraseAllData,
   isAuthorizedAdmin,
   navTo,
   openDoc,
+  pushUiOverlay,
   resetSampleData,
   saveNotificationPreferences,
   setDemoMode,
@@ -21,9 +22,14 @@ import {
 import type { NotificationPreferences, ToneKey } from '../../types/evenly';
 import { PREF_LABELS, TONES } from '../../utils/constants';
 import { fmtDate, prefFixed, prefOn } from '../../utils/format';
+import {
+  ACCOUNT_DELETE_WARNING,
+  buildAccountDeletionMailto,
+  SUPPORT_EMAIL,
+} from '../../utils/legal';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { RubberSegment, SpringCheck, SquishSwitch } from '../ui/MotionBits';
-import { Card, FieldError, Icon, ProfileBack, SectionTitle, Title } from '../ui/Shared';
+import { Card, FieldError, Icon, Modal, ProfileBack, SectionTitle, Title } from '../ui/Shared';
 
 const PREF_DESC: Record<string, string> = {
   expense: 'When someone adds, edits, or cancels a bill',
@@ -62,13 +68,59 @@ export function SettingsScreen() {
   const [avatarK, setAvatarK] = useState(data.profile.avatar.k);
   const [showPicker, setShowPicker] = useState(false);
   const [err, setErr] = useState('');
-  const [confirmErase, setConfirmErase] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
   const [notifPhone, setNotifPhone] = useState(notificationPrefs.phoneE164 || data.profile.phone || '');
   const [notifErr, setNotifErr] = useState('');
   const [notifBusy, setNotifBusy] = useState(false);
+  const notifSectionRef = useRef<HTMLDivElement>(null);
+  const deleteOverlayId = useRef<number | null>(null);
+
+  const openDeleteModal = () => {
+    setDeleteErr('');
+    setDeleteConfirmed(false);
+    setShowDeleteModal(true);
+    deleteOverlayId.current = pushUiOverlay(() => {
+      deleteOverlayId.current = null;
+      setShowDeleteModal(false);
+    });
+  };
+
+  const closeDeleteModal = () => {
+    if (deleteBusy) return;
+    if (deleteOverlayId.current !== null) {
+      const id = deleteOverlayId.current;
+      deleteOverlayId.current = null;
+      dropUiOverlay(id, true);
+    }
+    setShowDeleteModal(false);
+  };
 
   const isAdmin = effectiveIsAdmin();
   const adminAuthorized = isAuthorizedAdmin();
+
+  const handleConfirmDeleteAccount = async () => {
+    if (!deleteConfirmed || deleteBusy) return;
+    setDeleteErr('');
+    setDeleteBusy(true);
+    try {
+      const res = await deleteMyAccount();
+      if (!res.ok) {
+        setDeleteErr(res.message);
+      } else {
+        if (deleteOverlayId.current !== null) {
+          dropUiOverlay(deleteOverlayId.current, false);
+          deleteOverlayId.current = null;
+        }
+        setShowDeleteModal(false);
+        setDeleteConfirmed(false);
+      }
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const saveNotif = async (patch: Partial<NotificationPreferences>) => {
     setNotifErr('');
@@ -176,6 +228,7 @@ export function SettingsScreen() {
         </select>
       </Card>
 
+      <div ref={notifSectionRef}>
       <Card className="stack">
         <SectionTitle>Notification preferences</SectionTitle>
         <p className="small muted">
@@ -301,6 +354,7 @@ export function SettingsScreen() {
           ) : null}
         </div>
       </Card>
+      </div>
 
       <Card className="stack">
         <SectionTitle>In-app alerts</SectionTitle>
@@ -374,18 +428,81 @@ export function SettingsScreen() {
       ) : null}
 
       <Card className="stack">
-        <SectionTitle>About &amp; legal</SectionTitle>
-        <div className="acts">
-          <button type="button" className="link small" onClick={() => openDoc('privacy')}>
-            Privacy policy
+        <SectionTitle>Account &amp; Privacy</SectionTitle>
+        <div className="account-privacy-links">
+          <button
+            type="button"
+            className="account-privacy-row"
+            onClick={() => openDoc('terms')}
+          >
+            <span className="account-privacy-row__left">
+              <span className="account-privacy-row__icon" aria-hidden="true">
+                <FileText size={18} strokeWidth={2} />
+              </span>
+              <span>View Terms of Use</span>
+            </span>
+            <span className="muted" aria-hidden="true">→</span>
           </button>
-          <button type="button" className="link small" onClick={() => openDoc('terms')}>
-            Terms &amp; conditions
+
+          <button
+            type="button"
+            className="account-privacy-row"
+            onClick={() => openDoc('privacy')}
+          >
+            <span className="account-privacy-row__left">
+              <span className="account-privacy-row__icon" aria-hidden="true">
+                <Lock size={18} strokeWidth={2} />
+              </span>
+              <span>View Privacy Policy</span>
+            </span>
+            <span className="muted" aria-hidden="true">→</span>
+          </button>
+
+          <button
+            type="button"
+            className="account-privacy-row"
+            onClick={() =>
+              notifSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+          >
+            <span className="account-privacy-row__left">
+              <span className="account-privacy-row__icon" aria-hidden="true">
+                <Bell size={18} strokeWidth={2} />
+              </span>
+              <span>Manage notification preferences</span>
+            </span>
+            <span className="muted" aria-hidden="true">→</span>
+          </button>
+
+          <a className="account-privacy-row" href={`mailto:${SUPPORT_EMAIL}`}>
+            <span className="account-privacy-row__left">
+              <span className="account-privacy-row__icon" aria-hidden="true">
+                <Mail size={18} strokeWidth={2} />
+              </span>
+              <span>Contact &amp; Support</span>
+            </span>
+            <span className="small muted">{SUPPORT_EMAIL}</span>
+          </a>
+
+          <button
+            type="button"
+            className="account-privacy-row account-privacy-row--danger"
+            onClick={openDeleteModal}
+          >
+            <span className="account-privacy-row__left">
+              <span className="account-privacy-row__icon" aria-hidden="true">
+                <Trash2 size={18} strokeWidth={2} />
+              </span>
+              <span>Delete my account</span>
+            </span>
+            <span aria-hidden="true">→</span>
           </button>
         </div>
         {data.profile.agreed ? (
           <p className="small muted">
-            Agreed to version {data.profile.agreed.version} on {fmtDate(data.profile.agreed.at)}.
+            Accepted Terms {data.profile.agreed.termsVersion || data.profile.agreed.version} &amp;
+            Privacy {data.profile.agreed.privacyVersion || data.profile.agreed.version} on{' '}
+            {fmtDate(data.profile.agreed.at)}.
           </p>
         ) : null}
       </Card>
@@ -425,29 +542,52 @@ export function SettingsScreen() {
             </button>
           </div>
         ) : null}
-        {!confirmErase ? (
-          <button type="button" className="link small owe" style={{ justifySelf: 'start' }} onClick={() => setConfirmErase(true)}>
-            Erase my Evenly data
-          </button>
-        ) : (
-          <div className="panel">
-            <p className="small owe">This wipes all groups and profile details and returns to onboarding.</p>
-            <div className="acts">
-              <button
-                type="button"
-                className="btn sm"
-                style={{ background: 'var(--owe)', borderColor: 'var(--owe)', color: '#fff' }}
-                onClick={eraseAllData}
-              >
-                Erase everything
-              </button>
-              <button type="button" className="btn ghost sm" onClick={() => setConfirmErase(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
       </Card>
+
+      {showDeleteModal ? (
+        <Modal title="Delete my account" onClose={closeDeleteModal}>
+          <p className="small" style={{ margin: 0, lineHeight: 1.55 }}>
+            {ACCOUNT_DELETE_WARNING}
+          </p>
+          <label className="unified-consent" htmlFor="confirm-delete-checkbox">
+            <input
+              id="confirm-delete-checkbox"
+              type="checkbox"
+              checked={deleteConfirmed}
+              onChange={(e) => setDeleteConfirmed(e.target.checked)}
+              disabled={deleteBusy}
+            />
+            <span className="unified-consent__text">
+              I understand that my personal profile will be removed and this action cannot be undone.
+            </span>
+          </label>
+          <FieldError message={deleteErr} />
+          <div className="acts" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+            <button
+              type="button"
+              className="btn danger wide"
+              disabled={!deleteConfirmed || deleteBusy}
+              onClick={() => void handleConfirmDeleteAccount()}
+            >
+              {deleteBusy ? 'Processing request…' : 'Permanently delete my account'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost wide"
+              disabled={deleteBusy}
+              onClick={closeDeleteModal}
+            >
+              Cancel
+            </button>
+          </div>
+          <p className="small muted" style={{ margin: 0, textAlign: 'center' }}>
+            Prefer email?{' '}
+            <a className="legal-inline-link" href={buildAccountDeletionMailto(userEmail)}>
+              Send an account deletion request
+            </a>
+          </p>
+        </Modal>
+      ) : null}
     </div>
   );
 }

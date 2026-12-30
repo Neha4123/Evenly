@@ -28,6 +28,8 @@ const SUPABASE_KEY = (
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   ''
 ).trim();
+const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const HAS_SERVICE_ROLE = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const LIVE_AUTH_REQUIRED = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 function isSafePublicSupabaseKey(key: string): boolean {
@@ -423,6 +425,164 @@ async function createServer() {
       available: HAS_GEMINI_KEY,
       authRequired: LIVE_AUTH_REQUIRED,
     });
+  });
+
+  app.get('/api/account/capabilities', (_req, res) => {
+    res.json({
+      autoAuthDeletionEnabled: HAS_SERVICE_ROLE,
+      supportEmail: 'neha.r.connect@gmail.com',
+    });
+  });
+
+  app.post('/api/consent', verifyAuth, rateLimit('consent_write', 12, 60_000), async (req, res) => {
+    if (!LIVE_AUTH_REQUIRED) {
+      return res.status(503).json({
+        code: 'supabase_unconfigured',
+        message: 'Consent storage requires Supabase to be configured.',
+      });
+    }
+    const header = req.headers.authorization || '';
+    const termsVersion = cleanText(req.body?.termsVersion, 32);
+    const privacyVersion = cleanText(req.body?.privacyVersion, 32);
+    const ageConfirmed = req.body?.ageConfirmed === true;
+    const rawSource = cleanText(req.body?.source, 24);
+    const source = ['signup', 'oauth', 'policy_update', 'legacy_sync'].includes(rawSource)
+      ? rawSource
+      : 'signup';
+
+    if (!ageConfirmed) {
+      return res.status(400).json({
+        code: 'consent_required',
+        message: 'Please accept the Terms of Use and Privacy Policy to continue.',
+      });
+    }
+    if (termsVersion !== 'v1.0' || privacyVersion !== 'v1.0') {
+      return res.status(400).json({
+        code: 'version_mismatch',
+        message: 'Please review and accept the latest Terms of Use and Privacy Policy.',
+      });
+    }
+    try {
+      const rpcResp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/record_user_consent`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: header,
+          apikey: SUPABASE_KEY,
+        },
+        body: JSON.stringify({
+          p_terms_version: termsVersion,
+          p_privacy_version: privacyVersion,
+          p_age_confirmed: true,
+          p_source: source,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!rpcResp.ok) {
+        return res.status(rpcResp.status === 404 ? 501 : 502).json({
+          code: rpcResp.status === 404 ? 'migration_pending' : 'consent_save_failed',
+          message:
+            rpcResp.status === 404
+              ? 'Consent migration has not been applied to Supabase yet.'
+              : 'Could not save your consent record right now. Please try again.',
+        });
+      }
+      const rows = (await rpcResp.json()) as unknown;
+      return res.json({ ok: true, consent: Array.isArray(rows) ? rows[0] || null : rows });
+    } catch {
+      return res.status(502).json({
+        code: 'consent_save_failed',
+        message: 'Could not reach the consent service right now. Please try again.',
+      });
+    }
+  });
+
+  app.post('/api/account/delete', verifyAuth, rateLimit('account_delete', 4, 60_000), async (req, res) => {
+    if (!LIVE_AUTH_REQUIRED) {
+      return res.status(400).json({
+        code: 'preview_mode',
+        message: 'Live account deletion is only applicable to connected Supabase accounts.',
+      });
+    }
+    if (req.body?.confirmed !== true) {
+      return res.status(400).json({
+        code: 'confirmation_required',
+        message: 'Explicit confirmation is required before deleting your account.',
+      });
+    }
+    const authUserId = (req as Request & { authUserId?: string }).authUserId;
+    const header = req.headers.authorization || '';
+    if (!authUserId) {
+      return res.status(401).json({ code: 'not_signed_in', message: 'Please sign in first.' });
+    }
+
+    try {
+      // 1) Always run erase_me() under the authenticated user's own JWT to anonymise group rows
+      //    and remove personal profile/preference/consent records without touching other users' data.
+      const eraseResp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/erase_me`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: header,
+          apikey: SUPABASE_KEY,
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!eraseResp.ok) {
+        return res.status(502).json({
+          code: 'erase_failed',
+          message: 'Could not remove your profile data right now. Please try again or email support.',
+        });
+      }
+
+      // 2) Permanently delete the Supabase Auth login record ONLY when the server-only
+      //    SUPABASE_SERVICE_ROLE_KEY is configured. Never simulate deletion if unavailable.
+      if (!HAS_SERVICE_ROLE) {
+        return res.json({
+          ok: true,
+          profileErased: true,
+          authDeleted: false,
+          supportEmail: 'neha.r.connect@gmail.com',
+          message:
+            'Your personal profile was erased and your shared group entries were anonymised. Email neha.r.connect@gmail.com to complete permanent login account removal.',
+        });
+      }
+
+      const delResp = await fetch(
+        `${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(authUserId)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+          },
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+      if (!delResp.ok) {
+        return res.status(502).json({
+          code: 'auth_delete_partial',
+          profileErased: true,
+          authDeleted: false,
+          supportEmail: 'neha.r.connect@gmail.com',
+          message:
+            'Your personal profile was erased and anonymised, but automatic login removal failed. Please contact neha.r.connect@gmail.com to finish deleting your login.',
+        });
+      }
+
+      return res.json({
+        ok: true,
+        profileErased: true,
+        authDeleted: true,
+        message: 'Your Evenly account and personal profile have been permanently deleted.',
+      });
+    } catch {
+      return res.status(502).json({
+        code: 'delete_failed',
+        message: 'Could not complete account deletion right now. Please try again or email support.',
+      });
+    }
   });
 
   app.post('/api/ai/ask', verifyAuth, rateLimit('ai_ask', 20, 60_000), async (req, res) => {

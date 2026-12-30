@@ -14,7 +14,7 @@ import {
   withdrawSettlement,
 } from '../../store/evenlyStore';
 import type { Expense, Group, JoinRequest, Member, PairSummary } from '../../types/evenly';
-import { SPLIT_COLORS, STATUS_META, TERMS_DATE } from '../../utils/constants';
+import { SPLIT_COLORS, STATUS_META } from '../../utils/constants';
 import {
   fmtDate,
   fmtExpenseDate,
@@ -133,7 +133,7 @@ export function WeekBar({ pair }: { pair: PairSummary }) {
   );
 }
 
-export function PlusCard({ sub = 'Smart bill scans, insights & calm reminders' }: { sub?: string }) {
+export function PlusCard({ sub = 'AI receipt scan, item split, smart reminders & insights' }: { sub?: string }) {
   return (
     <button
       type="button"
@@ -250,15 +250,73 @@ export function ProfileBack({ onBack, label = 'Profile' }: { onBack: () => void;
 
 export function DocLinks({ onOpen }: { onOpen: (doc: 'privacy' | 'terms') => void }) {
   return (
-    <p className="small muted">
-      <button type="button" className="link" onClick={() => onOpen('privacy')}>
-        Privacy policy
-      </button>
-      {' · '}
+    <div className="legal-footer__links small muted" role="navigation" aria-label="Legal links">
       <button type="button" className="link" onClick={() => onOpen('terms')}>
-        Terms &amp; conditions
+        Terms of Use
       </button>
-    </p>
+      <span aria-hidden="true">·</span>
+      <button type="button" className="link" onClick={() => onOpen('privacy')}>
+        Privacy Policy
+      </button>
+      <span aria-hidden="true">·</span>
+      <a className="legal-inline-link" href="mailto:neha.r.connect@gmail.com">
+        Contact &amp; Support
+      </a>
+    </div>
+  );
+}
+
+export function UnifiedConsentCheckbox({
+  id = 'legal-consent',
+  checked,
+  onChange,
+  onOpenDoc,
+  describedBy,
+}: {
+  id?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  onOpenDoc: (doc: 'privacy' | 'terms') => void;
+  describedBy?: string;
+}) {
+  return (
+    <div className="unified-consent">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        aria-required="true"
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <label htmlFor={id} className="unified-consent__text">
+        I confirm that I am at least 18 years old and agree to Evenly’s{' '}
+        <button
+          type="button"
+          className="link"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onOpenDoc('terms');
+          }}
+        >
+          Terms of Use
+        </button>{' '}
+        and{' '}
+        <button
+          type="button"
+          className="link"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onOpenDoc('privacy');
+          }}
+        >
+          Privacy Policy
+        </button>
+        .
+      </label>
+    </div>
   );
 }
 
@@ -275,39 +333,17 @@ export function AgreeBoxes({
   onTerms: (v: boolean) => void;
   onOpenDoc: (doc: 'privacy' | 'terms') => void;
 }) {
+  const checked = privacy && terms;
   return (
-    <div className="stack" style={{ gap: 8 }}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', minHeight: 44 }}>
-        <input
-          type="checkbox"
-          checked={privacy}
-          onChange={(e) => onPrivacy(e.target.checked)}
-          style={{ width: 20, height: 20, accentColor: 'var(--accent)' }}
-        />
-        <span className="small">
-          I agree to the{' '}
-          <button type="button" className="link" style={{ padding: 0 }} onClick={() => onOpenDoc('privacy')}>
-            Privacy policy
-          </button>{' '}
-          ({TERMS_DATE}).
-        </span>
-      </label>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', minHeight: 44 }}>
-        <input
-          type="checkbox"
-          checked={terms}
-          onChange={(e) => onTerms(e.target.checked)}
-          style={{ width: 20, height: 20, accentColor: 'var(--accent)' }}
-        />
-        <span className="small">
-          I agree to the{' '}
-          <button type="button" className="link" style={{ padding: 0 }} onClick={() => onOpenDoc('terms')}>
-            Terms &amp; conditions
-          </button>{' '}
-          ({TERMS_DATE}).
-        </span>
-      </label>
-    </div>
+    <UnifiedConsentCheckbox
+      id="ob-legal-consent"
+      checked={checked}
+      onChange={(next) => {
+        onPrivacy(next);
+        onTerms(next);
+      }}
+      onOpenDoc={onOpenDoc}
+    />
   );
 }
 

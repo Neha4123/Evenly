@@ -145,7 +145,12 @@ export interface Profile {
   plusPop?: number;
   plusAnswer?: string;
   plusAt?: number;
-  agreed?: { version: string; at: number };
+  agreed?: {
+    version: string;
+    at: number;
+    termsVersion?: string;
+    privacyVersion?: string;
+  };
 }
 
 export interface DataState {

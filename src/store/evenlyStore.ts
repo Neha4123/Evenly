@@ -59,6 +59,19 @@ import {
   snapshotNav,
 } from '../utils/navigation';
 import {
+  type ConsentRecord,
+  type ConsentSource,
+  getConsentGateReason,
+  hasCurrentConsent,
+  parseMetadataConsent,
+  parseProfileAgreement,
+  PRIVACY_VERSION,
+  shouldSkipDuplicateConsentWrite,
+  SUPPORT_EMAIL,
+  TERMS_VERSION,
+  validateSignupConsent,
+} from '../utils/legal';
+import {
   canResendOtp,
   DEFAULT_NOTIFICATION_PREFS,
   getResendRemainingSec,
@@ -166,6 +179,9 @@ export interface StoreSnapshot {
   viewingAsRegularUser: boolean;
   samplePreviewActive: boolean;
   authChecked: boolean;
+  consentRecord: ConsentRecord | null;
+  consentGateReason: 'none' | 'missing' | 'updated';
+  consentCheckDone: boolean;
   pendingOtpEmail: string;
   otpSentAt: number | null;
   notificationPrefs: NotificationPreferences;
@@ -282,6 +298,9 @@ let state: StoreSnapshot = {
   viewingAsRegularUser: false,
   samplePreviewActive: false,
   authChecked: !isSupabaseConfigured,
+  consentRecord: null,
+  consentGateReason: 'none',
+  consentCheckDone: !isSupabaseConfigured,
   pendingOtpEmail: '',
   otpSentAt: null,
   notificationPrefs: loadLocalNotifPrefs(),
@@ -294,9 +313,49 @@ let state: StoreSnapshot = {
   version: 0,
 };
 
+export interface SignupFormDraft {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  whatsappConsent: boolean;
+  legalAccepted: boolean;
+}
+
+// Held strictly in JS memory (never localStorage/sessionStorage) so navigating to
+// Terms of Use or Privacy Policy and back preserves the in-progress signup form safely.
+let signupDraft: SignupFormDraft = {
+  name: '',
+  email: '',
+  phone: '',
+  password: '',
+  whatsappConsent: false,
+  legalAccepted: false,
+};
+
+export function getSignupDraft(): SignupFormDraft {
+  return { ...signupDraft };
+}
+
+export function updateSignupDraft(patch: Partial<SignupFormDraft>) {
+  signupDraft = { ...signupDraft, ...patch };
+}
+
+export function clearSignupDraft() {
+  signupDraft = {
+    name: '',
+    email: '',
+    phone: '',
+    password: '',
+    whatsappConsent: false,
+    legalAccepted: false,
+  };
+}
+
 let undoSnapshot: DataState | null = null;
 let undoGroupId: string | null = null;
 let sampleBackupData: DataState | null = null;
+let consentWriteInFlight = false;
 let flashTimer: ReturnType<typeof setTimeout> | null = null;
 let undoTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSyncedGroups: Record<string, Group> = {};
@@ -306,6 +365,7 @@ let hashSubscribed = false;
 let historySubscribed = false;
 let listenerRefs = 0;
 let isApplyingPopstate = false;
+let inAppHistoryDepth = 0;
 let lastHistoryKey = '';
 let lastHistoryUrl = '';
 let pendingHistoryMode: 'push' | 'replace' = 'push';
@@ -412,9 +472,27 @@ function syncBrowserHistory() {
       window.history.replaceState(nextState, '', targetUrl);
     } else {
       window.history.pushState(nextState, '', targetUrl);
+      inAppHistoryDepth += 1;
     }
   } catch {
     // ignore restricted history API environments
+  }
+}
+
+export function goBack(fallback?: () => void) {
+  if (typeof window !== 'undefined' && historySubscribed && inAppHistoryDepth > 0) {
+    window.history.back();
+    return;
+  }
+  if (fallback) {
+    fallback();
+    return;
+  }
+  const parent = parentNav(state.route);
+  if (parent) {
+    state = { ...state, route: applyNavSnapshot(state.route, parent, effectiveIsAdmin()) };
+    pendingHistoryMode = 'replace';
+    emit(true);
   }
 }
 
@@ -515,6 +593,7 @@ function handlePopState(ev: PopStateEvent) {
   const nextSnap = snapshotNav(nextRoute);
   lastHistoryKey = navKey(nextSnap);
   lastHistoryUrl = currentUrlForSnap(nextSnap);
+  inAppHistoryDepth = Math.max(0, inAppHistoryDepth - 1);
   const savedY = typeof evState?.[SCROLL_STATE_KEY] === 'number' ? (evState[SCROLL_STATE_KEY] as number) : 0;
 
   isApplyingPopstate = true;
@@ -869,12 +948,45 @@ async function hydrateSupabaseUser(user: {
         }))
       : [];
 
+    const userMeta = (user as { user_metadata?: Record<string, unknown> }).user_metadata;
+    let resolvedConsent: ConsentRecord | null =
+      parseMetadataConsent(userMeta) || parseProfileAgreement(nextData.profile.agreed);
+
+    // Check authoritative user_consents table when migration has been applied.
+    try {
+      const { data: cData, error: cErr } = await supabase
+        .from('user_consents')
+        .select('terms_version, privacy_version, accepted_at, consent_status, age_confirmed, source')
+        .eq('user_id', user.id)
+        .eq('consent_status', 'accepted')
+        .order('accepted_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!cErr && cData) {
+        resolvedConsent = {
+          termsVersion: String(cData.terms_version || ''),
+          privacyVersion: String(cData.privacy_version || ''),
+          acceptedAt: cData.accepted_at,
+          consentStatus: cData.consent_status === 'withdrawn' ? 'withdrawn' : 'accepted',
+          ageConfirmed: cData.age_confirmed === true,
+          source: cData.source,
+        };
+      }
+    } catch {
+      // Gracefully fall back to metadata/profile agreement if user_consents table isn't migrated yet
+    }
+
+    const gateReason = getConsentGateReason(resolvedConsent);
+
     state = {
       ...state,
       data: state.samplePreviewActive ? state.data : nextData,
       isAdmin: verifiedAdmin,
       viewingAsRegularUser: verifiedAdmin ? state.viewingAsRegularUser : false,
       samplePreviewActive: verifiedAdmin ? state.samplePreviewActive : false,
+      consentRecord: resolvedConsent,
+      consentGateReason: gateReason,
+      consentCheckDone: true,
       requests: joinRequests,
       syncState: state.samplePreviewActive ? 'preview' : 'saved',
       syncError: '',
@@ -890,6 +1002,7 @@ async function hydrateSupabaseUser(user: {
   } catch {
     state = {
       ...state,
+      consentCheckDone: true,
       syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
       syncError: 'Could not load your latest groups. Please refresh or check your connection.',
     };
@@ -1216,6 +1329,7 @@ export async function bootStore() {
         lastSyncedGroups = {};
         undoSnapshot = null;
         sampleBackupData = null;
+        clearSignupDraft();
         state = {
           ...state,
           data: createEmptyData(),
@@ -1228,6 +1342,9 @@ export async function bootStore() {
           isAdmin: false,
           viewingAsRegularUser: false,
           samplePreviewActive: false,
+          consentRecord: null,
+          consentGateReason: 'none',
+          consentCheckDone: true,
           pendingOtpEmail: '',
           otpSentAt: null,
           notificationOverview: null,
@@ -1294,10 +1411,13 @@ export async function signUpWithEmail(
   password: string,
   fullName: string,
   phoneRaw = '',
-  whatsappConsent = false
+  whatsappConsent = false,
+  legalAccepted = false
 ): Promise<{ error: string; message?: string; needsOtp?: boolean }> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = sanitizeText(fullName, 80);
+  const consentCheck = validateSignupConsent(legalAccepted);
+  if (!consentCheck.ok) return { error: consentCheck.error };
   if (!cleanName) return { error: 'Enter your full name to continue.' };
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
   const phoneCheck = normalizeOptionalPhone(phoneRaw);
@@ -1309,6 +1429,7 @@ export async function signUpWithEmail(
   if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
   try {
+    const acceptedIso = new Date().toISOString();
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
       password,
@@ -1318,6 +1439,11 @@ export async function signUpWithEmail(
           full_name: cleanName,
           phone_e164: phoneCheck.e164,
           whatsapp_consent: Boolean(whatsappConsent && phoneCheck.e164),
+          terms_version: TERMS_VERSION,
+          privacy_version: PRIVACY_VERSION,
+          age_confirmed: true,
+          consent_accepted_at: acceptedIso,
+          consent_source: 'signup',
         },
       },
     });
@@ -1328,9 +1454,20 @@ export async function signUpWithEmail(
       return { error: 'An account with this email already exists. Try signing in instead.' };
     }
 
+    clearSignupDraft();
+
     if (data.session?.user) {
       // Auto-confirmed environment (email verification disabled in project settings).
-      updateProfile({ name: cleanName, phone: phoneCheck.e164 });
+      updateProfile({
+        name: cleanName,
+        phone: phoneCheck.e164,
+        agreed: {
+          version: TERMS_DATE,
+          at: Date.now(),
+          termsVersion: TERMS_VERSION,
+          privacyVersion: PRIVACY_VERSION,
+        },
+      });
       state = {
         ...state,
         pendingOtpEmail: '',
@@ -1339,6 +1476,7 @@ export async function signUpWithEmail(
       };
       pendingHistoryMode = 'replace';
       await hydrateSupabaseUser(data.session.user);
+      void acceptLatestLegalConsent('signup');
       void triggerWelcomeNotifications();
       return { error: '', needsOtp: false };
     }
@@ -1470,6 +1608,7 @@ export async function signOutAccount() {
   lastSyncedGroups = {};
   undoSnapshot = null;
   sampleBackupData = null;
+  clearSignupDraft();
   state = {
     ...state,
     data: createEmptyData(),
@@ -1482,6 +1621,9 @@ export async function signOutAccount() {
     isAdmin: false,
     viewingAsRegularUser: false,
     samplePreviewActive: false,
+    consentRecord: null,
+    consentGateReason: 'none',
+    consentCheckDone: true,
     pendingOtpEmail: '',
     otpSentAt: null,
     notificationOverview: null,
@@ -2839,11 +2981,131 @@ export function setActingAs(groupId: string, memberId: string) {
   });
 }
 
+export async function acceptLatestLegalConsent(
+  source: ConsentSource = 'policy_update'
+): Promise<{ ok: boolean; error: string }> {
+  if (
+    shouldSkipDuplicateConsentWrite({
+      inFlight: consentWriteInFlight,
+      existing: state.consentRecord,
+    })
+  ) {
+    if (hasCurrentConsent(state.consentRecord)) {
+      return { ok: true, error: '' };
+    }
+    return { ok: false, error: 'Already saving your consent. Please wait a moment.' };
+  }
+
+  consentWriteInFlight = true;
+  try {
+    const nowMs = Date.now();
+    const record: ConsentRecord = {
+      termsVersion: TERMS_VERSION,
+      privacyVersion: PRIVACY_VERSION,
+      acceptedAt: new Date(nowMs).toISOString(),
+      consentStatus: 'accepted',
+      ageConfirmed: true,
+      source,
+    };
+
+    if (supabase && state.userId) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) {
+        return { ok: false, error: 'Please sign in again before accepting the policies.' };
+      }
+
+      let storedRemotely = false;
+      try {
+        const resp = await fetch('/api/consent', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            termsVersion: TERMS_VERSION,
+            privacyVersion: PRIVACY_VERSION,
+            ageConfirmed: true,
+            source,
+          }),
+        });
+        if (resp.ok) {
+          storedRemotely = true;
+        } else if (resp.status !== 501) {
+          const payload = (await resp.json().catch(() => ({}))) as { message?: string };
+          return {
+            ok: false,
+            error: payload.message || 'Could not save your consent record right now. Please try again.',
+          };
+        }
+      } catch {
+        // Fallback to direct Supabase RPC when backend proxy is unreachable
+      }
+
+      if (!storedRemotely) {
+        const { error: rpcErr } = await supabase.rpc('record_user_consent', {
+          p_terms_version: TERMS_VERSION,
+          p_privacy_version: PRIVACY_VERSION,
+          p_age_confirmed: true,
+          p_source: source,
+        });
+        if (rpcErr) {
+          const msg = String(rpcErr.message || '').toLowerCase();
+          const code = String((rpcErr as { code?: string }).code || '');
+          const tableMissing =
+            code === '42883' || code === 'PGRST202' || msg.includes('record_user_consent');
+          if (!tableMissing) {
+            return {
+              ok: false,
+              error: 'Could not save your consent record right now. Please try again.',
+            };
+          }
+          // When legal_consent_migration.sql hasn't been executed yet, persist on user metadata + profile doc.
+          await supabase.auth
+            .updateUser({
+              data: {
+                terms_version: TERMS_VERSION,
+                privacy_version: PRIVACY_VERSION,
+                age_confirmed: true,
+                consent_accepted_at: record.acceptedAt,
+                consent_source: source,
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    updateData((d) => {
+      d.profile.agreed = {
+        version: TERMS_DATE,
+        at: nowMs,
+        termsVersion: TERMS_VERSION,
+        privacyVersion: PRIVACY_VERSION,
+      };
+    });
+    if (supabase && state.userId) {
+      await syncProfileToSupabase();
+    }
+    state = {
+      ...state,
+      consentRecord: record,
+      consentGateReason: 'none',
+      consentCheckDone: true,
+    };
+    pendingHistoryMode = 'replace';
+    emit(true);
+    return { ok: true, error: '' };
+  } catch {
+    return { ok: false, error: 'Could not save your consent record right now. Please try again.' };
+  } finally {
+    consentWriteInFlight = false;
+  }
+}
+
 export function agreeToTerms() {
-  updateData((d) => {
-    d.profile.agreed = { version: TERMS_DATE, at: Date.now() };
-  });
-  void syncProfileToSupabase();
+  void acceptLatestLegalConsent('policy_update');
 }
 
 export function resetSampleData() {
@@ -2867,6 +3129,116 @@ export function resetSampleData() {
   emit(true);
 }
 
+export interface DeleteAccountResult {
+  ok: boolean;
+  profileErased: boolean;
+  authDeleted: boolean;
+  message: string;
+  supportEmail?: string;
+}
+
+export async function deleteMyAccount(): Promise<DeleteAccountResult> {
+  if (supabase && state.userId) {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) {
+        return {
+          ok: false,
+          profileErased: false,
+          authDeleted: false,
+          message: 'Please sign in again before deleting your account.',
+        };
+      }
+      const resp = await fetch('/api/account/delete', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ confirmed: true }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        profileErased?: boolean;
+        authDeleted?: boolean;
+        message?: string;
+        supportEmail?: string;
+      };
+      if (!resp.ok || !payload.ok) {
+        return {
+          ok: false,
+          profileErased: Boolean(payload.profileErased),
+          authDeleted: false,
+          supportEmail: payload.supportEmail || SUPPORT_EMAIL,
+          message:
+            payload.message ||
+            `Could not complete automatic deletion right now. Please contact ${SUPPORT_EMAIL}.`,
+        };
+      }
+      await supabase.auth.signOut().catch(() => {});
+      lastSyncedGroups = {};
+      undoSnapshot = null;
+      sampleBackupData = null;
+      clearSignupDraft();
+      state = {
+        ...state,
+        data: createEmptyData(),
+        draft: null,
+        requests: [],
+        userId: null,
+        userEmail: null,
+        emailConfirmed: false,
+        isAdmin: false,
+        viewingAsRegularUser: false,
+        samplePreviewActive: false,
+        consentRecord: null,
+        consentGateReason: 'none',
+        consentCheckDone: true,
+        pendingOtpEmail: '',
+        otpSentAt: null,
+        notificationOverview: null,
+        scoreboard: null,
+        route: {
+          ...initialRoute,
+          step: 0,
+          flash:
+            payload.message ||
+            (payload.authDeleted
+              ? 'Your Evenly account was deleted and you were signed out.'
+              : `Your profile data was erased and anonymised. Email ${SUPPORT_EMAIL} to complete login removal.`),
+        },
+      };
+      pendingHistoryMode = 'replace';
+      emit(true);
+      return {
+        ok: true,
+        profileErased: true,
+        authDeleted: Boolean(payload.authDeleted),
+        supportEmail: payload.supportEmail || SUPPORT_EMAIL,
+        message: payload.message || 'Account removal processed.',
+      };
+    } catch {
+      return {
+        ok: false,
+        profileErased: false,
+        authDeleted: false,
+        supportEmail: SUPPORT_EMAIL,
+        message: `Could not reach the server to delete your account. Email ${SUPPORT_EMAIL} for assistance.`,
+      };
+    }
+  }
+
+  // Local browser preview mode (no Supabase account attached)
+  await eraseAllData();
+  return {
+    ok: true,
+    profileErased: true,
+    authDeleted: true,
+    message: 'Your local Evenly data was removed from this browser.',
+  };
+}
+
 export async function eraseAllData() {
   if (supabase && state.userId) {
     try {
@@ -2881,6 +3253,7 @@ export async function eraseAllData() {
   lastSyncedGroups = {};
   undoSnapshot = null;
   sampleBackupData = null;
+  clearSignupDraft();
   const fresh = createEmptyData();
   if (!isSupabaseConfigured) {
     try {
@@ -2900,6 +3273,9 @@ export async function eraseAllData() {
     isAdmin: false,
     viewingAsRegularUser: false,
     samplePreviewActive: false,
+    consentRecord: null,
+    consentGateReason: 'none',
+    consentCheckDone: true,
     pendingOtpEmail: '',
     otpSentAt: null,
     notificationOverview: null,
