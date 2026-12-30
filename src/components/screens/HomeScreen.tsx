@@ -1,0 +1,339 @@
+import React, { useMemo } from 'react';
+import {
+  getAllOpenPairs,
+  meOf,
+  navTo,
+  openAssistant,
+  openGroup,
+  openMoreSub,
+  setRoute,
+  useStore,
+} from '../../store/evenlyStore';
+import { SPARK_PATH } from '../../utils/constants';
+import { fmtDateLong, greeting } from '../../utils/format';
+import { fmt, ledger, live, pairs } from '../../utils/ledger';
+import { Avatar } from '../ui/Avatar';
+import { Counter, DotGrid } from '../ui/MotionBits';
+import {
+  Card,
+  ExpenseList,
+  GroupList,
+  Icon,
+  JoinRequestsBanner,
+  Modal,
+  PlusCard,
+  ProgressRow,
+  SectionTitle,
+  Title,
+} from '../ui/Shared';
+
+export function HomeScreen() {
+  const { data, route, requests, isAnonymous } = useStore();
+  const now = Date.now();
+
+  const summary = useMemo(() => {
+    let owedToMe = 0;
+    let iOwe = 0;
+    let overdueCount = 0;
+    let pendingCount = 0;
+    let completedCount = 0;
+
+    data.groups.forEach((g) => {
+      const me = meOf(g);
+      pairs(g, me, now).forEach((p) => {
+        if (p.net > 0) owedToMe += p.net;
+        if (p.net < 0) iOwe += Math.abs(p.net);
+        if (p.state === 'overdue') overdueCount++;
+        if (p.net !== 0 || p.inClaim > 0 || p.outClaim > 0) pendingCount++;
+      });
+      completedCount += g.settlements.filter((s) => s.status === 'confirmed').length;
+    });
+
+    return {
+      owedToMe,
+      iOwe,
+      overall: owedToMe - iOwe,
+      overdueCount,
+      pendingCount,
+      completedCount,
+    };
+  }, [data.groups, now]);
+
+  const openPairs = useMemo(() => {
+    return getAllOpenPairs(now).sort((a, b) => {
+      const rank = { overdue: 0, soon: 1, open: 2, even: 3 };
+      return rank[a.p.state] - rank[b.p.state] || b.p.days - a.p.days;
+    });
+  }, [data.groups, now]);
+
+  const suggested = useMemo(() => {
+    const claim = openPairs.find((x) => x.p.inClaim > 0);
+    if (claim) {
+      return {
+        label: 'Confirm a payment',
+        body: `${claim.p.name} marked ${fmt(claim.p.inClaim)} as paid in ${claim.g.name}. Confirm once it reaches your account.`,
+        cta: 'Review payment',
+        onClick: () => openGroup(claim.g.id),
+      };
+    }
+    const payLate = openPairs.find((x) => x.p.net < 0 && x.p.state === 'overdue');
+    if (payLate) {
+      return {
+        label: 'Past 7 days · You owe',
+        body: `Your ${fmt(Math.abs(payLate.p.net))} with ${payLate.p.name} in ${payLate.g.name} is on day ${payLate.p.days}. Settle when you can.`,
+        cta: 'Settle now',
+        onClick: () => openGroup(payLate.g.id),
+      };
+    }
+    const remindLate = openPairs.find((x) => x.p.net > 0 && x.p.state === 'overdue');
+    if (remindLate) {
+      return {
+        label: 'Past 7 days · Send a nudge',
+        body: `${remindLate.p.name} owes ${fmt(remindLate.p.net)} in ${remindLate.g.name}. Want a calm reminder message?`,
+        cta: 'Write a reminder',
+        onClick: () => openAssistant('remind', remindLate.g.id, remindLate.p.other),
+      };
+    }
+    const oweOpen = openPairs.find((x) => x.p.net < 0);
+    if (oweOpen) {
+      return {
+        label: 'Keep it within 7 days',
+        body: `You owe ${oweOpen.p.name} ${fmt(Math.abs(oweOpen.p.net))} in ${oweOpen.g.name}.`,
+        cta: 'Open balance',
+        onClick: () => openGroup(oweOpen.g.id),
+      };
+    }
+    const owedOpen = openPairs.find((x) => x.p.net > 0);
+    if (owedOpen) {
+      return {
+        label: 'Friendly nudge',
+        body: `${owedOpen.p.name} owes ${fmt(owedOpen.p.net)} in ${owedOpen.g.name}.`,
+        cta: 'Write a reminder',
+        onClick: () => openAssistant('remind', owedOpen.g.id, owedOpen.p.other),
+      };
+    }
+    return {
+      label: 'Evenly assistant',
+      body: 'Everything looks calm. Ask for a summary or add your next shared bill.',
+      cta: 'Ask the assistant',
+      onClick: () => openAssistant('ask'),
+    };
+  }, [openPairs]);
+
+  const recentExpenses = useMemo(() => {
+    const out: Array<{ g: (typeof data.groups)[0]; e: (typeof data.groups)[0]['expenses'][0] }> = [];
+    data.groups.forEach((g) => {
+      live(g).forEach((e) => out.push({ g, e }));
+    });
+    return out.sort((a, b) => b.e.at - a.e.at).slice(0, 4);
+  }, [data.groups]);
+
+  const groupNet = (g: (typeof data.groups)[0]) => {
+    const led = ledger(g);
+    const me = meOf(g);
+    return g.members.reduce((sum, m) => (m.id === me ? sum : sum + led.net(m.id, me)), 0);
+  };
+
+  return (
+    <div className="stack">
+      <div className="head" style={{ alignItems: 'center' }}>
+        <div>
+          <p className="eyebrow">{fmtDateLong(now)}</p>
+          <Title text={`${greeting()}, ${data.profile.name || 'friend'}`} />
+        </div>
+        <button
+          type="button"
+          className="avbtn"
+          aria-label="Edit profile and avatar"
+          onClick={() => openMoreSub('settings')}
+        >
+          <Avatar avatar={data.profile.avatar} name={data.profile.name} size="lg" />
+        </button>
+      </div>
+
+      <JoinRequestsBanner
+        requests={requests}
+        onAccept={() => setRoute({ flash: 'Accepted join request.' })}
+        onDecline={() => setRoute({ flash: 'Declined join request.' })}
+      />
+
+      {isAnonymous ? (
+        <div className="banner">
+          <strong>Your account is only in this browser.</strong>{' '}
+          <button type="button" className="link" onClick={() => openMoreSub('settings')}>
+            Add email &amp; password
+          </button>{' '}
+          so you never lose your groups.
+        </div>
+      ) : null}
+
+      <div className="bento">
+        <div className={`hero span2 ${summary.overdueCount > 0 ? 'late' : ''}`}>
+          <DotGrid className="dotsbg" />
+          <div className="eyebrow">
+            {summary.overall > 0
+              ? 'You are owed overall'
+              : summary.overall < 0
+                ? 'You owe overall'
+                : 'All even across groups'}
+          </div>
+          <div className="fig">
+            <Counter value={Math.abs(summary.overall)} />
+          </div>
+          {summary.overdueCount > 0 ? (
+            <p className="small" style={{ color: '#f7d9c4', marginBottom: 10 }}>
+              {summary.overdueCount} balance{summary.overdueCount === 1 ? ' is' : 's are'} past 7 days
+            </p>
+          ) : null}
+          <div
+            className="line"
+            style={{
+              marginTop: 14,
+              paddingTop: 12,
+              borderTop: '1px solid rgba(255,255,255,0.18)',
+              alignItems: 'flex-end',
+            }}
+          >
+            <div>
+              <span className="small" style={{ opacity: 0.8, display: 'block' }}>
+                Owed to you
+              </span>
+              <strong className="num" style={{ fontSize: 19 }}>
+                {fmt(summary.owedToMe)}
+              </strong>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <span className="small" style={{ opacity: 0.8, display: 'block' }}>
+                You owe
+              </span>
+              <strong className="num" style={{ fontSize: 19 }}>
+                {fmt(summary.iOwe)}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="card tile"
+          onClick={() => {
+            setRoute({ settleFilter: 'pending', settleGroup: 'all' });
+            navTo('settle');
+          }}
+        >
+          <span className="eyebrow">Pending</span>
+          <div className="v num">{summary.pendingCount}</div>
+          <span className="small muted">open balances</span>
+        </button>
+
+        <button
+          type="button"
+          className="card tile"
+          onClick={() => {
+            setRoute({ settleFilter: 'completed', settleGroup: 'all' });
+            navTo('settle');
+          }}
+        >
+          <span className="eyebrow">Completed</span>
+          <div className="v num">{summary.completedCount}</div>
+          <span className="small muted">confirmed</span>
+        </button>
+
+        <div className="span2">
+          <PlusCard />
+        </div>
+
+        <Card className="ai span2 suggest">
+          <div className="who" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Icon d={SPARK_PATH} size={16} />
+            Suggested next step · {suggested.label}
+          </div>
+          <p>{suggested.body}</p>
+          <div className="acts">
+            <button type="button" className="btn sm" onClick={suggested.onClick}>
+              {suggested.cta}
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => openAssistant('ask')}>
+              Ask assistant
+            </button>
+          </div>
+        </Card>
+      </div>
+
+      {openPairs.length ? (
+        <Card spotlight>
+          <SectionTitle
+            right={
+              <button type="button" className="link small" onClick={() => navTo('settle')}>
+                See all →
+              </button>
+            }
+          >
+            7-day settlement progress
+          </SectionTitle>
+          <div className="list">
+            {openPairs.slice(0, 3).map(({ g, p }) => (
+              <ProgressRow key={`${g.id}-${p.other}`} group={g} pair={p} />
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      <div className="stack" style={{ gap: 10 }}>
+        <SectionTitle
+          right={
+            <button type="button" className="link small" onClick={() => navTo('groups')}>
+              All groups →
+            </button>
+          }
+        >
+          Active groups
+        </SectionTitle>
+        {data.groups.length ? (
+          <GroupList groups={data.groups.slice(0, 3)} netOf={groupNet} />
+        ) : (
+          <Card>
+            <p className="muted">No groups yet. Create your first group to start splitting bills.</p>
+          </Card>
+        )}
+      </div>
+
+      {recentExpenses.length ? (
+        <div className="stack" style={{ gap: 10 }}>
+          <SectionTitle>Recent expenses</SectionTitle>
+          <ExpenseList entries={recentExpenses} showGroup />
+        </div>
+      ) : null}
+
+      {route.showPlusPop ? (
+        <Modal
+          title="Meet Evenly Plus"
+          onClose={() => setRoute({ showPlusPop: false })}
+        >
+          <p className="muted">
+            Always free to split and settle with friends. Evenly Plus is an optional extra we’re building with smart bill scans, quiet automatic reminders, and trip insights.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="btn wide"
+              onClick={() => {
+                setRoute({ showPlusPop: false });
+                openMoreSub('plus');
+              }}
+            >
+              See what’s in Plus
+            </button>
+            <button
+              type="button"
+              className="btn ghost wide"
+              onClick={() => setRoute({ showPlusPop: false })}
+            >
+              Maybe later
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}

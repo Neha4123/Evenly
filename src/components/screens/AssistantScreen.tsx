@@ -1,0 +1,301 @@
+import React, { useMemo, useState } from 'react';
+import { AI_ENABLED } from '../../lib/supabase';
+import {
+  generateReminder,
+  logReminder,
+  meOf,
+  memberOf,
+  openMoreSub,
+  remindLimitMessage,
+  sendChatQuestion,
+  setRoute,
+  updateMember,
+  useStore,
+} from '../../store/evenlyStore';
+import type { ToneKey } from '../../types/evenly';
+import { SPARK_PATH, TONES } from '../../utils/constants';
+import { waPhone, waUrl } from '../../utils/format';
+import { fmt, pairs } from '../../utils/ledger';
+import { RubberSegment } from '../ui/MotionBits';
+import {
+  Card,
+  CopyButton,
+  DueChip,
+  FieldError,
+  Icon,
+  ReminderHistory,
+  StatusChip,
+  Title,
+  WeekBar,
+} from '../ui/Shared';
+
+const QUICK_PROMPTS = [
+  'Who owes me?',
+  'What do I owe?',
+  'Anything past 7 days?',
+  'Payments to confirm?',
+];
+
+export function AssistantScreen() {
+  const { data, route } = useStore();
+  const [phoneInput, setPhoneInput] = useState('');
+
+  const targets = useMemo(() => {
+    const out: Array<{ g: (typeof data.groups)[0]; p: ReturnType<typeof pairs>[0] }> = [];
+    data.groups.forEach((g) => {
+      pairs(g, meOf(g)).forEach((p) => {
+        if (p.net > 0) out.push({ g, p });
+      });
+    });
+    return out;
+  }, [data.groups]);
+
+  const activeTarget =
+    targets.find((t) => t.g.id === route.remindGroup && t.p.other === route.remindOther) ||
+    targets[0] ||
+    null;
+
+  const targetMember = activeTarget ? memberOf(activeTarget.g, activeTarget.p.other) : null;
+  const limitErr = activeTarget ? remindLimitMessage(activeTarget.g, activeTarget.p.other) : '';
+  const hasPhone = Boolean(targetMember?.phone && waPhone(targetMember.phone));
+
+  return (
+    <div className="stack">
+      <div className="aihead">
+        <div className="aiorb">
+          <Icon d={SPARK_PATH} size={22} />
+        </div>
+        <div>
+          <Title text="Assistant" focus={false} />
+          <p className="small muted">Summaries and calm WhatsApp reminders</p>
+        </div>
+      </div>
+
+      <RubberSegment
+        ariaLabel="Assistant mode"
+        value={route.aiMode}
+        onChange={(aiMode) => setRoute({ aiMode })}
+        options={[
+          { value: 'ask', label: 'Ask a question' },
+          { value: 'remind', label: 'Write a reminder' },
+        ]}
+      />
+
+      {!AI_ENABLED ? (
+        <div className="banner small">
+          Smart cloud AI is not switched on in this preview, so answers and reminders use fast built-in summaries and templates.
+        </div>
+      ) : null}
+
+      {route.aiMode === 'ask' ? (
+        <Card className="ai stack">
+          <div className="thread">
+            {route.chat.length === 0 ? (
+              <div className="bub bot">
+                Ask about your open balances, overdue items, or payments waiting for confirmation.
+              </div>
+            ) : (
+              route.chat.map((msg, i) => (
+                <div key={i} className={`bub ${msg.role}`}>
+                  {msg.text}
+                </div>
+              ))
+            )}
+            {route.chatBusy ? (
+              <div className="bub bot">
+                <span className="dots" aria-label="Thinking">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="chips">
+            {QUICK_PROMPTS.map((q) => (
+              <button key={q} type="button" onClick={() => void sendChatQuestion(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+
+          <form
+            className="askrow"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendChatQuestion(route.chatInput);
+            }}
+          >
+            <input
+              type="text"
+              value={route.chatInput}
+              placeholder="Ask about your groups…"
+              aria-label="Ask the assistant"
+              onChange={(e) => setRoute({ chatInput: e.target.value })}
+            />
+            <button type="submit" className="btn" disabled={!route.chatInput.trim() || route.chatBusy}>
+              Ask
+            </button>
+          </form>
+        </Card>
+      ) : (
+        <div className="stack">
+          {targets.length === 0 ? (
+            <Card>
+              <p className="muted">No one owes you money right now. Nothing to remind anyone about!</p>
+            </Card>
+          ) : (
+            <Card className="ai stack">
+              <div className="field">
+                <label htmlFor="rem-target">Who do you want to remind?</label>
+                <select
+                  id="rem-target"
+                  value={activeTarget ? `${activeTarget.g.id}|${activeTarget.p.other}` : ''}
+                  onChange={(e) => {
+                    const [remindGroup, remindOther] = e.target.value.split('|');
+                    setRoute({
+                      remindGroup,
+                      remindOther,
+                      remindDraft: '',
+                      remindError: '',
+                      remindEdit: false,
+                    });
+                  }}
+                >
+                  {targets.map(({ g, p }) => (
+                    <option key={`${g.id}|${p.other}`} value={`${g.id}|${p.other}`}>
+                      {p.name} · {fmt(p.net)} ({g.name})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {activeTarget ? (
+                <div className="prog">
+                  <WeekBar pair={activeTarget.p} />
+                  <DueChip pair={activeTarget.p} />
+                  <StatusChip status={activeTarget.p.status} />
+                </div>
+              ) : null}
+
+              <div className="field">
+                <label>Tone</label>
+                <RubberSegment<ToneKey>
+                  ariaLabel="Reminder tone"
+                  value={route.remindTone}
+                  onChange={(remindTone) => setRoute({ remindTone, remindDraft: '' })}
+                  options={[
+                    { value: 'friendly', label: TONES.friendly },
+                    { value: 'casual', label: TONES.casual },
+                    { value: 'firm', label: TONES.firm },
+                  ]}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="btn wide"
+                disabled={route.remindBusy || Boolean(limitErr)}
+                onClick={() => void generateReminder()}
+              >
+                {route.remindBusy ? 'Writing…' : 'Write the reminder'}
+              </button>
+
+              <FieldError message={limitErr || route.remindError} />
+
+              {route.remindDraft && activeTarget && targetMember ? (
+                <div className="stack" style={{ gap: 10 }}>
+                  {route.remindEdit ? (
+                    <textarea
+                      value={route.remindDraft}
+                      onChange={(e) => setRoute({ remindDraft: e.target.value })}
+                      aria-label="Edit reminder message"
+                    />
+                  ) : (
+                    <div className="wa">
+                      <div className="wabubble">{route.remindDraft}</div>
+                      <span className="wameta">
+                        {route.remindAi ? 'Written with AI' : 'Evenly template'} · WhatsApp preview
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="acts">
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => setRoute({ remindEdit: !route.remindEdit })}
+                    >
+                      {route.remindEdit ? 'Done editing' : 'Edit message'}
+                    </button>
+                    <CopyButton
+                      text={route.remindDraft}
+                      label="Copy"
+                      onCopied={() =>
+                        logReminder(activeTarget.g.id, activeTarget.p.other, route.remindTone, 'copy')
+                      }
+                    />
+                    {hasPhone ? (
+                      <a
+                        className="btn sm"
+                        href={waUrl(targetMember.phone, route.remindDraft)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() =>
+                          logReminder(activeTarget.g.id, activeTarget.p.other, route.remindTone, 'wa')
+                        }
+                      >
+                        Send on WhatsApp
+                      </a>
+                    ) : null}
+                  </div>
+
+                  {!hasPhone ? (
+                    <div className="panel">
+                      <p className="small muted">
+                        Add {targetMember.name}’s WhatsApp number to open this message straight in WhatsApp.
+                      </p>
+                      <div className="askrow">
+                        <input
+                          type="tel"
+                          value={phoneInput}
+                          placeholder="98765 43210"
+                          onChange={(e) => setPhoneInput(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={!waPhone(phoneInput)}
+                          onClick={() => {
+                            updateMember(activeTarget.g.id, targetMember.id, { phone: phoneInput });
+                            setPhoneInput('');
+                          }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {activeTarget ? (
+                <ReminderHistory group={activeTarget.g} otherId={activeTarget.p.other} />
+              ) : null}
+
+              <button
+                type="button"
+                className="link small"
+                style={{ justifySelf: 'start' }}
+                onClick={() => openMoreSub('plus')}
+              >
+                Quiet automatic reminders are coming with Evenly Plus →
+              </button>
+            </Card>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

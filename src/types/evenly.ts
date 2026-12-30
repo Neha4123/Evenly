@@ -1,0 +1,314 @@
+export type ToneKey = 'friendly' | 'casual' | 'firm';
+export type SplitMode = 'equal' | 'exact' | 'percent' | 'shares' | 'items';
+export type SettlementStatus = 'claimed' | 'confirmed' | 'rejected';
+export type PairState = 'open' | 'soon' | 'overdue' | 'even';
+export type PairStatus = 'pending' | 'awaiting' | 'partial' | 'settled';
+export type NavTab = 'home' | 'groups' | 'add' | 'settle' | 'more';
+export type ThemePref = 'system' | 'light' | 'dark';
+
+export interface AvatarRef {
+  k: number;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  upi: string;
+  phone: string;
+  avatar?: AvatarRef | null;
+  uid?: string | null;
+  joinedAt?: number | null;
+  inactive?: boolean;
+  erased?: boolean;
+  upiBy?: string | null;
+}
+
+export interface ShareChange {
+  m: string;
+  at: number;
+  by?: string;
+  was: number;
+  became: number;
+}
+
+export interface ExpenseHistoryEntry {
+  at: number;
+  by: string;
+  what: string;
+  note?: string;
+}
+
+export interface Expense {
+  id: string;
+  desc: string;
+  amount: number; // paise
+  paidBy: string;
+  by: string;
+  mode: SplitMode;
+  shares: Record<string, number>;
+  weights?: Record<string, number> | null;
+  pcts?: Record<string, number> | null;
+  disputed?: Record<string, number>;
+  at: number;
+  date: string;
+  editedAt?: number;
+  editedBy?: string;
+  cancelled?: boolean;
+  cancelledAt?: number;
+  cancelledBy?: string;
+  history?: ExpenseHistoryEntry[];
+  changes?: ShareChange[];
+}
+
+export interface Settlement {
+  id: string;
+  from: string;
+  to: string;
+  amount: number; // paise
+  status: SettlementStatus;
+  at: number;
+  confirmedAt?: number;
+  rejectedAt?: number;
+  note?: string;
+  ageDays?: number;
+  within7?: boolean;
+  undoneAt?: number;
+}
+
+export interface Reminder {
+  id: string;
+  to: string;
+  tone: ToneKey | '';
+  via: string;
+  at: number;
+}
+
+export interface GroupNotice {
+  pos?: number;
+  at: number;
+  by: string;
+  what: string;
+  desc: string;
+  was: number;
+}
+
+export interface GroupLogEntry {
+  pos?: number;
+  at: number;
+  by: string;
+  what: 'name' | 'upi' | 'owner' | string;
+  m: string;
+  was: string;
+  became: string;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  me: string;
+  code?: string | null;
+  invite?: boolean;
+  inviteUntil?: number | null;
+  owner?: string | null;
+  closed?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  members: Member[];
+  expenses: Expense[];
+  settlements: Settlement[];
+  reminders: Reminder[];
+  notices?: GroupNotice[];
+  log?: GroupLogEntry[];
+}
+
+export interface JoinRequest {
+  id: string;
+  groupId: string;
+  groupName: string;
+  userId?: string;
+  name: string;
+  note?: string;
+  at: number;
+}
+
+export interface Profile {
+  name: string;
+  upi: string;
+  phone: string;
+  tone: ToneKey;
+  onboarded: boolean;
+  createdAt: number;
+  prefs: Record<string, boolean>;
+  read: Record<string, number>;
+  avatar: AvatarRef;
+  demo?: boolean;
+  plusPop?: number;
+  plusAnswer?: string;
+  plusAt?: number;
+  agreed?: { version: string; at: number };
+}
+
+export interface DataState {
+  profile: Profile;
+  groups: Group[];
+}
+
+export interface LotPart {
+  amount: number;
+  t: number;
+  how: 'paid' | 'offset';
+}
+
+export interface Lot {
+  from: string;
+  to: string;
+  amount: number;
+  left: number;
+  at: number;
+  date: string;
+  eid: string;
+  parts: LotPart[];
+}
+
+export interface OpenLot {
+  from: string;
+  to: string;
+  amount: number;
+  since: number;
+  date: string;
+  lot: Lot;
+}
+
+export interface ClosedLot {
+  from: string;
+  to: string;
+  amount: number;
+  createdAt: number;
+  settledAt: number;
+  how: 'paid' | 'offset';
+}
+
+export interface PairSummary {
+  other: string;
+  name: string;
+  upi: string;
+  net: number; // positive = they owe me; negative = I owe them
+  inClaim: number;
+  outClaim: number;
+  since: number;
+  date: string;
+  dueAt: number;
+  days: number;
+  daysLeft: number;
+  dueIn: number;
+  state: PairState;
+  status: PairStatus;
+  age: 'within' | 'past';
+  paid: number;
+  original: number;
+}
+
+export interface AlertItem {
+  key: string;
+  type: 'expense' | 'confirm' | 'reminder' | 'deadline' | 'overdue' | 'invite' | 'people' | 'request';
+  who?: string;
+  at: number;
+  g: string;
+  text: string;
+}
+
+export interface Metrics {
+  groups: number;
+  expenses: number;
+  spent: number;
+  people: number;
+  activeGroups: number;
+  repeatGroups: number;
+  owed: number;
+  within7: number;
+  late: number;
+  openFresh: number;
+  openOverdue: number;
+  paid: number;
+  weighted: number;
+  confirmed: number;
+  claims: number;
+  rejected: number;
+  obligations: number;
+  obWithin7: number;
+  obLate: number;
+  obOpen: number;
+  obOverdue: number;
+  reminders: number;
+  remindersWorked: number;
+  firstExpenseAt: number;
+  users: number;
+  multiGroups: number;
+  sharedGroups: number;
+  rate7: number | null;
+  obRate7: number | null;
+  overdueRate: number | null;
+  avgDays: number | null;
+  perGroup: number | null;
+  reminderRate: number | null;
+}
+
+export interface ChatMessage {
+  role: 'me' | 'bot';
+  text: string;
+}
+
+export interface ExpenseDraft {
+  id: string | null;
+  groupId: string;
+  desc: string;
+  amount: string;
+  paidBy: string;
+  date: string;
+  mode: SplitMode;
+  parts: Record<string, { on: boolean; val: string }>;
+  items: Array<{ id: string; name: string; price: string; who: string[] }>;
+  aiText: string;
+  aiNote: string;
+  aiError: string;
+  aiBusy: boolean;
+  calcOpen: boolean;
+  calcExpr: string;
+  error: string;
+  bad: string;
+  tries: number;
+  dupOk: boolean;
+  impactOk: boolean;
+}
+
+export interface RouteState {
+  tab: Exclude<NavTab, 'add'>;
+  groupId: string | null;
+  sheet: null | 'expense' | 'detail' | 'members';
+  expenseId: string | null;
+  more: null | 'plus' | 'settings' | 'calc' | 'analytics';
+  sub: null | 'assistant' | 'alerts';
+  doc: null | 'privacy' | 'terms';
+  authMode: null | 'in' | 'forgot' | 'new';
+  joinCode: string | null;
+  settleFilter: 'all' | 'pending' | 'overdue' | 'completed';
+  settleGroup: string;
+  aiMode: 'ask' | 'remind';
+  remindGroup: string;
+  remindOther: string;
+  remindTone: ToneKey;
+  remindDraft: string;
+  remindEdit: boolean;
+  remindAi: boolean;
+  remindError: string;
+  remindBusy: boolean;
+  chat: ChatMessage[];
+  chatInput: string;
+  chatBusy: boolean;
+  flash: string;
+  undoLabel: string;
+  showPlusPop: boolean;
+  step: number; // onboarding step 0, 1, 2
+  groupLimit: number;
+  previewAdmin: boolean;
+}

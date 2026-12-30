@@ -1,0 +1,395 @@
+import React, { useMemo } from 'react';
+import {
+  changeDraftMode,
+  closeSheet,
+  patchDraft,
+  saveExpenseDraft,
+  switchDraftGroup,
+  useStore,
+} from '../../store/evenlyStore';
+import type { SplitMode } from '../../types/evenly';
+import { SPLIT_COLORS } from '../../utils/constants';
+import { uid } from '../../utils/format';
+import { computeShares, fmt, itemShares, rupees, splitRest, toPaise } from '../../utils/ledger';
+import { Avatar } from '../ui/Avatar';
+import { RubberSegment } from '../ui/MotionBits';
+import { CalcPad, Card, FieldError, SplitBar, Title } from '../ui/Shared';
+
+const MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
+  { value: 'equal', label: 'Equally' },
+  { value: 'exact', label: 'By amount' },
+  { value: 'percent', label: 'By %' },
+  { value: 'shares', label: 'By shares' },
+  { value: 'items', label: 'By item' },
+];
+
+export function ExpenseFormScreen() {
+  const { data, draft } = useStore();
+  if (!draft) return null;
+
+  const group = data.groups.find((g) => g.id === draft.groupId) || data.groups[0];
+  if (!group) return null;
+
+  const members = group.members.filter((m) => draft.parts[m.id] !== undefined);
+  const total = toPaise(draft.amount);
+
+  const preview = useMemo(() => {
+    if (!total) return null;
+    if (draft.mode === 'items') return itemShares(total, draft.items);
+    const list = members.map((m) => ({
+      id: m.id,
+      on: Boolean(draft.parts[m.id]?.on),
+      val: draft.parts[m.id]?.val || '',
+    }));
+    return computeShares(total, draft.mode, list);
+  }, [total, draft.mode, draft.parts, draft.items, members]);
+
+  const activeMembers = members.filter((m) => draft.parts[m.id]?.on);
+  const barAmounts =
+    preview?.shares
+      ? activeMembers.map((m) => preview.shares![m.id] || 0)
+      : activeMembers.map(() => 1);
+
+  const toggleMember = (id: string) => {
+    const cur = draft.parts[id];
+    patchDraft({
+      parts: { ...draft.parts, [id]: { ...cur, on: !cur.on } },
+      error: '',
+    });
+  };
+
+  const setVal = (id: string, val: string) => {
+    patchDraft({
+      parts: { ...draft.parts, [id]: { ...draft.parts[id], val } },
+      error: '',
+    });
+  };
+
+  const nudge = (id: string, delta: number) => {
+    const cur = parseFloat(draft.parts[id]?.val || (draft.mode === 'shares' ? '1' : '0')) || 0;
+    const next = Math.max(0, Math.round((cur + delta) * 100) / 100);
+    setVal(id, String(next));
+  };
+
+  const handleDragAdjust = (idx: number, leftPaise: number, rightPaise: number) => {
+    const leftM = activeMembers[idx];
+    const rightM = activeMembers[idx + 1];
+    if (!leftM || !rightM || !total) return;
+
+    if (draft.mode === 'exact' || draft.mode === 'equal') {
+      const nextParts = { ...draft.parts };
+      if (draft.mode === 'equal') {
+        activeMembers.forEach((m) => {
+          const amt = preview?.shares?.[m.id] || 0;
+          nextParts[m.id] = { on: true, val: rupees(amt) };
+        });
+      }
+      nextParts[leftM.id] = { on: true, val: rupees(leftPaise) };
+      nextParts[rightM.id] = { on: true, val: rupees(rightPaise) };
+      patchDraft({ mode: 'exact', parts: nextParts, error: '' });
+    } else if (draft.mode === 'percent') {
+      const nextParts = { ...draft.parts };
+      nextParts[leftM.id] = { on: true, val: String(Math.round((leftPaise / total) * 10000) / 100) };
+      nextParts[rightM.id] = { on: true, val: String(Math.round((rightPaise / total) * 10000) / 100) };
+      patchDraft({ parts: nextParts, error: '' });
+    }
+  };
+
+  const handleSplitRest = () => {
+    const res = splitRest(
+      total,
+      members.map((m) => ({
+        id: m.id,
+        on: draft.parts[m.id].on,
+        val: draft.parts[m.id].val,
+      }))
+    );
+    if (res.error) {
+      patchDraft({ error: res.error });
+      return;
+    }
+    const nextParts = { ...draft.parts };
+    Object.entries(res.vals || {}).forEach(([id, v]) => {
+      nextParts[id] = { ...nextParts[id], val: v };
+    });
+    patchDraft({ parts: nextParts, error: '' });
+  };
+
+  const updateItem = (idx: number, patch: Partial<(typeof draft.items)[0]>) => {
+    const next = draft.items.slice();
+    next[idx] = { ...next[idx], ...patch };
+    patchDraft({ items: next, error: '' });
+  };
+
+  return (
+    <div className="sheet stack">
+      <div className="sheettop">
+        <Title text={draft.id ? 'Edit expense' : 'Add an expense'} focus={false} />
+        <button type="button" className="closebtn" aria-label="Close" onClick={closeSheet}>
+          <svg viewBox="0 0 24 24">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+
+      <Card className="total stack">
+        <span className="lab">Total amount</span>
+        <div>
+          <span>₹</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            value={draft.amount}
+            placeholder="0"
+            aria-label="Total amount in rupees"
+            style={{ width: `${Math.max(2, (draft.amount || '0').length + 0.8)}ch` }}
+            onChange={(e) => patchDraft({ amount: e.target.value, error: '' })}
+          />
+        </div>
+        <button
+          type="button"
+          className="link small"
+          onClick={() => patchDraft({ calcOpen: !draft.calcOpen, calcExpr: draft.amount })}
+        >
+          {draft.calcOpen ? 'Hide calculator' : 'Need a calculator?'}
+        </button>
+        {draft.calcOpen ? (
+          <div style={{ width: '100%' }}>
+            <CalcPad
+              expr={draft.calcExpr}
+              onChange={(calcExpr) => patchDraft({ calcExpr })}
+              onUse={(val) => patchDraft({ amount: val, calcOpen: false, error: '' })}
+            />
+          </div>
+        ) : null}
+      </Card>
+
+      <Card className="stack">
+        <div className="field">
+          <label htmlFor="exp-desc">What was it for?</label>
+          <input
+            id="exp-desc"
+            type="text"
+            value={draft.desc}
+            placeholder="e.g. Dinner, Cab, Groceries"
+            onChange={(e) => patchDraft({ desc: e.target.value, error: '' })}
+          />
+        </div>
+
+        <div className="pairs">
+          {!draft.id && data.groups.length > 1 ? (
+            <div className="field wide">
+              <label htmlFor="exp-group">Group</label>
+              <select
+                id="exp-group"
+                value={draft.groupId}
+                onChange={(e) => switchDraftGroup(e.target.value)}
+              >
+                {data.groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          <div className="field">
+            <label htmlFor="exp-paidby">Who paid?</label>
+            <select
+              id="exp-paidby"
+              value={draft.paidBy}
+              onChange={(e) => patchDraft({ paidBy: e.target.value })}
+            >
+              {group.members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="exp-date">Date</label>
+            <input
+              id="exp-date"
+              type="date"
+              value={draft.date}
+              onChange={(e) => patchDraft({ date: e.target.value })}
+            />
+          </div>
+        </div>
+      </Card>
+
+      <Card className="stack">
+        <div className="lab">Split between</div>
+        <RubberSegment
+          options={MODE_OPTIONS}
+          value={draft.mode}
+          onChange={changeDraftMode}
+          ariaLabel="Split mode"
+        />
+
+        {draft.mode !== 'items' ? (
+          <>
+            <div className="lab">Who was part of it?</div>
+            <div className="faces">
+              {members.map((m) => {
+                const on = Boolean(draft.parts[m.id]?.on);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    onClick={() => toggleMember(m.id)}
+                  >
+                    <Avatar avatar={m.avatar} name={m.name} />
+                    <span>{m.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeMembers.length >= 2 && total > 0 && draft.mode !== 'shares' ? (
+              <SplitBar
+                members={activeMembers}
+                amounts={barAmounts}
+                onDragAdjust={handleDragAdjust}
+              />
+            ) : null}
+
+            <div className="stack" style={{ gap: 6 }}>
+              {activeMembers.map((m, i) => {
+                const shareAmt = preview?.shares?.[m.id] || 0;
+                return (
+                  <div key={m.id} className="part2">
+                    <i style={{ background: SPLIT_COLORS[i % SPLIT_COLORS.length] }} />
+                    <div className="pname">
+                      <strong>{m.name}</strong>
+                      <span className="small muted num">{fmt(shareAmt)}</span>
+                    </div>
+                    {draft.mode === 'equal' ? (
+                      <b className="num">{fmt(shareAmt)}</b>
+                    ) : (
+                      <>
+                        <div className="pm">
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${m.name}`}
+                            onClick={() => nudge(m.id, draft.mode === 'shares' ? -1 : draft.mode === 'percent' ? -5 : -50)}
+                          >
+                            −
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Increase ${m.name}`}
+                            onClick={() => nudge(m.id, draft.mode === 'shares' ? 1 : draft.mode === 'percent' ? 5 : 50)}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={draft.parts[m.id]?.val || ''}
+                          placeholder={draft.mode === 'percent' ? '%' : draft.mode === 'shares' ? '1' : '0'}
+                          aria-label={`${m.name} ${draft.mode}`}
+                          onChange={(e) => setVal(m.id, e.target.value)}
+                        />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {draft.mode === 'exact' ? (
+              <div>
+                <button type="button" className="link small" onClick={handleSplitRest}>
+                  Split the rest equally
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="stack" style={{ gap: 12 }}>
+            {draft.items.map((it, idx) => (
+              <div key={it.id} className="panel">
+                <div className="itemrow">
+                  <input
+                    type="text"
+                    placeholder="Item name"
+                    value={it.name}
+                    onChange={(e) => updateItem(idx, { name: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    placeholder="₹"
+                    value={it.price}
+                    onChange={(e) => updateItem(idx, { price: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    aria-label="Remove item"
+                    onClick={() => {
+                      const next = draft.items.filter((_, i) => i !== idx);
+                      patchDraft({ items: next.length ? next : [{ id: uid(), name: '', price: '', who: members.map((m) => m.id) }] });
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="chips had">
+                  {members.map((m) => {
+                    const has = it.who.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={has}
+                        onClick={() => {
+                          const who = has ? it.who.filter((id) => id !== m.id) : [...it.who, m.id];
+                          updateItem(idx, { who });
+                        }}
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() =>
+                patchDraft({
+                  items: [...draft.items, { id: uid(), name: '', price: '', who: members.map((m) => m.id) }],
+                })
+              }
+            >
+              + Add another item
+            </button>
+            <p className="small muted">
+              Any difference between the item total and bill total (tax, tip, or discount) is split proportionally.
+            </p>
+          </div>
+        )}
+
+        {preview?.error ? <p className="small owe">{preview.error}</p> : null}
+      </Card>
+
+      <FieldError message={draft.error} />
+
+      <div className="savebar">
+        <button type="button" className="btn wide" onClick={saveExpenseDraft}>
+          {draft.id ? 'Save changes' : 'Save expense'}
+        </button>
+      </div>
+    </div>
+  );
+}
