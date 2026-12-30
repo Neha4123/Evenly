@@ -53,7 +53,9 @@ import {
   applyNavSnapshot,
   isNavSnapshot,
   navKey,
+  navToPath,
   parentNav,
+  pathToNav,
   snapshotNav,
 } from '../utils/navigation';
 import {
@@ -302,53 +304,181 @@ const groupSyncQueues: Record<string, Promise<void>> = {};
 let authSubscribed = false;
 let hashSubscribed = false;
 let historySubscribed = false;
+let listenerRefs = 0;
 let isApplyingPopstate = false;
 let lastHistoryKey = '';
+let lastHistoryUrl = '';
 let pendingHistoryMode: 'push' | 'replace' = 'push';
+let plusPopOverlayActive = false;
+let uiOverlaySeq = 1;
+const uiOverlayStack: Array<{ id: number; onClose: () => void }> = [];
 const HISTORY_STATE_KEY = 'evenlyNav';
+const SCROLL_STATE_KEY = 'evenlyScrollY';
+const OVERLAY_STATE_KEY = 'evenlyOverlay';
 let lastExpenseSubmitAt = 0;
 let lastSettlementSubmitKey = '';
 let lastSettlementSubmitAt = 0;
 const listeners = new Set<() => void>();
 
+function currentUrlForSnap(snap: ReturnType<typeof snapshotNav>): string {
+  const path = navToPath(snap);
+  if (typeof window === 'undefined') return path;
+  return `${path}${window.location.search || ''}${window.location.hash || ''}`;
+}
+
+function saveCurrentScrollToHistory() {
+  if (typeof window === 'undefined') return;
+  try {
+    const cur = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    window.history.replaceState({ ...cur, [SCROLL_STATE_KEY]: window.scrollY || 0 }, '');
+  } catch {
+    // ignore restricted history API environments
+  }
+}
+
+function restoreScrollPosition(y: number) {
+  if (typeof window === 'undefined') return;
+  const target = Number.isFinite(y) && y > 0 ? y : 0;
+  window.requestAnimationFrame(() => {
+    window.scrollTo({ top: target, behavior: 'auto' });
+  });
+}
+
 function syncBrowserHistory() {
   if (!historySubscribed || isApplyingPopstate || typeof window === 'undefined') return;
   const snap = snapshotNav(state.route);
   const key = navKey(snap);
+  const targetUrl = currentUrlForSnap(snap);
+
+  // Sync the daily Evenly Plus popup modal as a lightweight overlay history entry.
+  if (state.route.showPlusPop && !plusPopOverlayActive && key === lastHistoryKey) {
+    plusPopOverlayActive = true;
+    saveCurrentScrollToHistory();
+    try {
+      window.history.pushState(
+        {
+          ...(window.history.state || {}),
+          [HISTORY_STATE_KEY]: snap,
+          [OVERLAY_STATE_KEY]: 'plus_pop',
+          [SCROLL_STATE_KEY]: window.scrollY || 0,
+        },
+        '',
+        targetUrl
+      );
+    } catch {
+      // ignore
+    }
+    return;
+  }
+
   if (key === lastHistoryKey) {
+    // Popup closed programmatically (e.g. "Not now" / X) while overlay entry is on top.
+    if (!state.route.showPlusPop && plusPopOverlayActive) {
+      plusPopOverlayActive = false;
+      try {
+        if ((window.history.state as Record<string, unknown> | null)?.[OVERLAY_STATE_KEY] === 'plus_pop') {
+          isApplyingPopstate = true;
+          window.history.back();
+          window.setTimeout(() => {
+            isApplyingPopstate = false;
+          }, 80);
+        }
+      } catch {
+        // ignore
+      }
+    }
     pendingHistoryMode = 'push';
     return;
   }
-  const mode = pendingHistoryMode;
+
+  const mode = plusPopOverlayActive ? 'replace' : pendingHistoryMode;
+  plusPopOverlayActive = false;
   pendingHistoryMode = 'push';
+
+  if (mode === 'push') {
+    saveCurrentScrollToHistory();
+  }
+
   lastHistoryKey = key;
+  lastHistoryUrl = targetUrl;
   try {
-    const nextState = { ...(window.history.state || {}), [HISTORY_STATE_KEY]: snap };
+    const nextState: Record<string, unknown> = {
+      ...(window.history.state || {}),
+      [HISTORY_STATE_KEY]: snap,
+      [SCROLL_STATE_KEY]: mode === 'replace' ? window.scrollY || 0 : 0,
+    };
+    delete nextState[OVERLAY_STATE_KEY];
     if (mode === 'replace') {
-      window.history.replaceState(nextState, '');
+      window.history.replaceState(nextState, '', targetUrl);
     } else {
-      window.history.pushState(nextState, '');
+      window.history.pushState(nextState, '', targetUrl);
     }
   } catch {
     // ignore restricted history API environments
   }
 }
 
-function handlePopState(ev: PopStateEvent) {
-  if (typeof window === 'undefined') return;
-
-  // Dismiss the daily Evenly Plus popup first before stepping back a screen.
-  if (state.route.showPlusPop) {
-    state = { ...state, route: { ...state.route, showPlusPop: false } };
+export function pushUiOverlay(onClose: () => void): number {
+  const id = uiOverlaySeq++;
+  uiOverlayStack.push({ id, onClose });
+  if (typeof window !== 'undefined' && historySubscribed) {
+    saveCurrentScrollToHistory();
     try {
       window.history.pushState(
-        { ...(window.history.state || {}), [HISTORY_STATE_KEY]: snapshotNav(state.route) },
-        ''
+        {
+          ...(window.history.state || {}),
+          [HISTORY_STATE_KEY]: snapshotNav(state.route),
+          [OVERLAY_STATE_KEY]: `ui_${id}`,
+          [SCROLL_STATE_KEY]: 0,
+        },
+        '',
+        lastHistoryUrl || currentUrlForSnap(snapshotNav(state.route))
       );
     } catch {
       // ignore
     }
-    lastHistoryKey = navKey(snapshotNav(state.route));
+  }
+  return id;
+}
+
+export function dropUiOverlay(id: number, popHistory = false): void {
+  const idx = uiOverlayStack.findIndex((x) => x.id === id);
+  if (idx >= 0) uiOverlayStack.splice(idx, 1);
+  if (popHistory && typeof window !== 'undefined') {
+    try {
+      if ((window.history.state as Record<string, unknown> | null)?.[OVERLAY_STATE_KEY] === `ui_${id}`) {
+        isApplyingPopstate = true;
+        window.history.back();
+        window.setTimeout(() => {
+          isApplyingPopstate = false;
+        }, 80);
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function disposeStoreListeners(): void {
+  listenerRefs = Math.max(0, listenerRefs - 1);
+  if (listenerRefs > 0 || typeof window === 'undefined') return;
+  if (hashSubscribed) {
+    window.removeEventListener('hashchange', readJoinHash);
+    hashSubscribed = false;
+  }
+  if (historySubscribed) {
+    window.removeEventListener('popstate', handlePopState);
+    historySubscribed = false;
+  }
+}
+
+function handlePopState(ev: PopStateEvent) {
+  if (typeof window === 'undefined') return;
+
+  // 1) Dismiss the daily Evenly Plus popup overlay first before stepping back a screen.
+  if (state.route.showPlusPop || plusPopOverlayActive) {
+    plusPopOverlayActive = false;
+    state = { ...state, route: { ...state.route, showPlusPop: false } };
     isApplyingPopstate = true;
     try {
       emit(false);
@@ -358,13 +488,35 @@ function handlePopState(ev: PopStateEvent) {
     return;
   }
 
-  const rawSnap = (ev.state as Record<string, unknown> | null)?.[HISTORY_STATE_KEY];
+  // 2) Close any active local sub-screen / modal / drawer overlay (e.g. Plus plan/checkout steps).
+  if (uiOverlayStack.length > 0) {
+    const top = uiOverlayStack.pop();
+    if (top) {
+      isApplyingPopstate = true;
+      try {
+        top.onClose();
+      } finally {
+        isApplyingPopstate = false;
+      }
+      return;
+    }
+  }
+
+  // 3) Restore previous/next screen snapshot (or step to logical parent if history state is absent).
+  const evState = (ev.state || null) as Record<string, unknown> | null;
+  const rawSnap = evState?.[HISTORY_STATE_KEY];
   const allowAdmin = effectiveIsAdmin();
-  const target = isNavSnapshot(rawSnap) ? rawSnap : parentNav(state.route);
+  const target = isNavSnapshot(rawSnap)
+    ? rawSnap
+    : pathToNav(window.location.pathname) || parentNav(state.route);
   if (!target) return;
 
   const nextRoute = applyNavSnapshot(state.route, target, allowAdmin);
-  lastHistoryKey = navKey(snapshotNav(nextRoute));
+  const nextSnap = snapshotNav(nextRoute);
+  lastHistoryKey = navKey(nextSnap);
+  lastHistoryUrl = currentUrlForSnap(nextSnap);
+  const savedY = typeof evState?.[SCROLL_STATE_KEY] === 'number' ? (evState[SCROLL_STATE_KEY] as number) : 0;
+
   isApplyingPopstate = true;
   try {
     state = {
@@ -372,8 +524,8 @@ function handlePopState(ev: PopStateEvent) {
       draft: nextRoute.sheet ? state.draft : null,
       route: nextRoute,
     };
-    scrollTop();
     emit(true);
+    restoreScrollPosition(savedY);
   } finally {
     isApplyingPopstate = false;
   }
@@ -993,6 +1145,8 @@ export function saveItemizedReceiptExpense(input: {
 }
 
 export async function bootStore() {
+  listenerRefs += 1;
+
   if (!hashSubscribed && typeof window !== 'undefined') {
     hashSubscribed = true;
     window.addEventListener('hashchange', readJoinHash);
@@ -1001,12 +1155,25 @@ export async function bootStore() {
 
   if (!historySubscribed && typeof window !== 'undefined') {
     historySubscribed = true;
+    const fromUrl = pathToNav(window.location.pathname);
+    if (fromUrl && !state.route.joinCode) {
+      state = {
+        ...state,
+        route: applyNavSnapshot(state.route, fromUrl, effectiveIsAdmin()),
+      };
+    }
     const initialSnap = snapshotNav(state.route);
     lastHistoryKey = navKey(initialSnap);
+    lastHistoryUrl = currentUrlForSnap(initialSnap);
     try {
       window.history.replaceState(
-        { ...(window.history.state || {}), [HISTORY_STATE_KEY]: initialSnap },
-        ''
+        {
+          ...(window.history.state || {}),
+          [HISTORY_STATE_KEY]: initialSnap,
+          [SCROLL_STATE_KEY]: window.scrollY || 0,
+        },
+        '',
+        lastHistoryUrl
       );
     } catch {
       // ignore restricted history API environments
@@ -1041,6 +1208,7 @@ export async function bootStore() {
           route: { ...state.route, authMode: 'new' },
           authChecked: true,
         };
+        pendingHistoryMode = 'replace';
         emit(true);
         return;
       }
@@ -1067,7 +1235,10 @@ export async function bootStore() {
           syncState: 'saved',
           syncError: '',
           authChecked: true,
-          route: { ...initialRoute, flash: event === 'SIGNED_OUT' ? 'Signed out safely.' : '' },
+          route:
+            event === 'SIGNED_OUT'
+              ? { ...initialRoute, flash: 'Signed out safely.' }
+              : state.route,
         };
         pendingHistoryMode = 'replace';
         emit(true);
@@ -1110,6 +1281,7 @@ export async function signInWithEmail(email: string, password: string): Promise<
     const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
     if (error || !data.user) return mapAuthError(error);
     state = { ...state, route: { ...state.route, authMode: null } };
+    pendingHistoryMode = 'replace';
     await hydrateSupabaseUser(data.user);
     return '';
   } catch (err) {
@@ -1165,6 +1337,7 @@ export async function signUpWithEmail(
         otpSentAt: null,
         route: { ...state.route, authMode: null, step: 1 },
       };
+      pendingHistoryMode = 'replace';
       await hydrateSupabaseUser(data.session.user);
       void triggerWelcomeNotifications();
       return { error: '', needsOtp: false };
@@ -1216,6 +1389,7 @@ export async function verifyEmailOtp(
       otpSentAt: null,
       route: { ...state.route, authMode: null, step: 1 },
     };
+    pendingHistoryMode = 'replace';
     await hydrateSupabaseUser(data.user);
     if (metaName || metaPhone) {
       updateProfile({
@@ -1281,6 +1455,7 @@ export async function updateAccountPassword(password: string): Promise<string> {
     const { error } = await supabase.auth.updateUser({ password });
     if (error) return mapAuthError(error);
     state = { ...state, route: { ...state.route, authMode: null, flash: 'Password updated.' } };
+    pendingHistoryMode = 'replace';
     emit(true);
     return '';
   } catch (err) {
@@ -1567,7 +1742,8 @@ export function openAuthMode(mode: RouteState['authMode']) {
   emit(true);
 }
 
-export function setRoute(patch: Partial<RouteState>) {
+export function setRoute(patch: Partial<RouteState>, opts?: { replace?: boolean }) {
+  if (opts?.replace) pendingHistoryMode = 'replace';
   state = { ...state, route: { ...state.route, ...patch } };
   emit();
 }

@@ -21,6 +21,7 @@ import { isSupabaseConfigured } from './lib/supabase';
 import {
   bootStore,
   clearFlash,
+  disposeStoreListeners,
   effectiveIsAdmin,
   getUnreadCount,
   isAuthorizedAdmin,
@@ -78,6 +79,9 @@ function EvenlyShell() {
 
   useEffect(() => {
     void bootStore();
+    return () => {
+      disposeStoreListeners();
+    };
   }, []);
 
   // Replicating the reference active-tab index for the sliding .navpill

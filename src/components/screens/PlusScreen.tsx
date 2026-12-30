@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   activateDemoPlus,
+  dropUiOverlay,
   navTo,
+  pushUiOverlay,
   switchToFreePlan,
   useStore,
 } from '../../store/evenlyStore';
@@ -36,21 +38,75 @@ export function PlusScreen() {
   const [selectedPlan, setSelectedPlan] = useState<PlusPlan>(plusDemo.plan || 'yearly');
 
   const activePlan = PLUS_PLANS[selectedPlan];
+  const planOverlayId = useRef<number | null>(null);
+  const checkoutOverlayId = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (checkoutOverlayId.current !== null) {
+        dropUiOverlay(checkoutOverlayId.current, false);
+        checkoutOverlayId.current = null;
+      }
+      if (planOverlayId.current !== null) {
+        dropUiOverlay(planOverlayId.current, false);
+        planOverlayId.current = null;
+      }
+    };
+  }, []);
 
   const openUpgradeFlow = () => {
     setStep('plan');
+    planOverlayId.current = pushUiOverlay(() => {
+      planOverlayId.current = null;
+      setStep('overview');
+    });
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCheckoutStep = () => {
+    setStep('checkout');
+    checkoutOverlayId.current = pushUiOverlay(() => {
+      checkoutOverlayId.current = null;
+      setStep('plan');
+    });
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const backFromPlan = () => {
+    if (planOverlayId.current !== null) {
+      const id = planOverlayId.current;
+      planOverlayId.current = null;
+      dropUiOverlay(id, true);
+    }
+    setStep('overview');
+  };
+
+  const backFromCheckout = () => {
+    if (checkoutOverlayId.current !== null) {
+      const id = checkoutOverlayId.current;
+      checkoutOverlayId.current = null;
+      dropUiOverlay(id, true);
+    }
+    setStep('plan');
   };
 
   const handleConfirmDemo = () => {
     activateDemoPlus(selectedPlan);
+    if (checkoutOverlayId.current !== null) {
+      dropUiOverlay(checkoutOverlayId.current, false);
+      checkoutOverlayId.current = null;
+    }
+    if (planOverlayId.current !== null) {
+      dropUiOverlay(planOverlayId.current, false);
+      planOverlayId.current = null;
+    }
     setStep('overview');
   };
 
   if (step === 'plan') {
     return (
       <div className="stack">
-        <ProfileBack onBack={() => setStep('overview')} label="Back to Evenly Plus" />
+        <ProfileBack onBack={backFromPlan} label="Back to Evenly Plus" />
 
         <Card className="stack">
           <div className="steps" aria-label="Step 1 of 2">
@@ -104,7 +160,7 @@ export function PlusScreen() {
             <button
               type="button"
               className="btn wide"
-              onClick={() => setStep('checkout')}
+              onClick={openCheckoutStep}
             >
               Continue to simulated checkout ({activePlan.priceDisplay}
               {activePlan.cadence})
@@ -118,7 +174,7 @@ export function PlusScreen() {
   if (step === 'checkout') {
     return (
       <div className="stack">
-        <ProfileBack onBack={() => setStep('plan')} label="Back to plan selection" />
+        <ProfileBack onBack={backFromCheckout} label="Back to plan selection" />
 
         <Card className="stack">
           <div className="steps" aria-label="Step 2 of 2">

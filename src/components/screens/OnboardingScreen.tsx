@@ -671,7 +671,7 @@ export function OnboardingScreen() {
               if (groupName.trim()) {
                 createGroup(groupName, friends);
               } else {
-                setRoute({ tab: 'home', step: 0 });
+                setRoute({ tab: 'home', step: 0 }, { replace: true });
               }
             }}
           >
