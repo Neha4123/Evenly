@@ -11,9 +11,10 @@ import {
   useStore,
 } from '../../store/evenlyStore';
 import type { ExpenseDraft, Group, SplitMode } from '../../types/evenly';
+import { parseBillAmount } from '../../utils/bill';
 import { SPLIT_COLORS } from '../../utils/constants';
 import { uid } from '../../utils/format';
-import { computeShares, fmt, itemShares, rupees, splitRest, toPaise } from '../../utils/ledger';
+import { computeShares, fmt, itemShares, rupees, splitRest } from '../../utils/ledger';
 import { Avatar } from '../ui/Avatar';
 import { RubberSegment } from '../ui/MotionBits';
 import { CalcPad, Card, FieldError, SplitBar, Title } from '../ui/Shared';
@@ -45,7 +46,7 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
   const billInputRef = useRef<HTMLInputElement>(null);
 
   const members = group.members.filter((m) => draft.parts[m.id] !== undefined);
-  const total = toPaise(draft.amount);
+  const { paise: total, error: amountError } = parseBillAmount(draft.amount);
 
   const preview = useMemo(() => {
     if (!total) return null;
@@ -110,6 +111,10 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
   };
 
   const handleSplitRest = () => {
+    if (amountError) {
+      patchDraft({ error: amountError });
+      return;
+    }
     const res = splitRest(
       total,
       members.map((m) => ({
@@ -203,7 +208,8 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
         <div>
           <span>₹</span>
           <input
-            type="number"
+            type="text"
+            autoComplete="off"
             inputMode="decimal"
             value={draft.amount}
             placeholder="0"

@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { MAX_EXACT_PAISE, parseBillAmount } from './src/utils/bill.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -261,19 +262,15 @@ function validateParsedExpenseResult(raw: unknown, allowedMembers: string[]) {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const merchant = cleanText(obj.merchant || obj.desc, 120);
   const desc = cleanText(obj.desc || obj.merchant, 120);
-  const amountNum = Number(obj.amount);
-  const amount =
-    Number.isFinite(amountNum) && amountNum > 0 && amountNum <= 10_000_000
-      ? Math.round(amountNum * 100) / 100
-      : null;
+  const amount = parseBillAmount(obj.amount).error ? null : Number(String(obj.amount).replace(/[₹,\s]/g, ''));
   const taxNum = Number(obj.tax);
   const tax =
-    Number.isFinite(taxNum) && taxNum >= 0 && taxNum <= 1_000_000
+    Number.isFinite(taxNum) && taxNum >= 0 && taxNum <= MAX_EXACT_PAISE / 100
       ? Math.round(taxNum * 100) / 100
       : 0;
   const svcNum = Number(obj.serviceCharge);
   const serviceCharge =
-    Number.isFinite(svcNum) && svcNum >= 0 && svcNum <= 1_000_000
+    Number.isFinite(svcNum) && svcNum >= 0 && svcNum <= MAX_EXACT_PAISE / 100
       ? Math.round(svcNum * 100) / 100
       : 0;
 
@@ -298,7 +295,7 @@ function validateParsedExpenseResult(raw: unknown, allowedMembers: string[]) {
       const qtyNum = Number(itemObj.qty);
       const qty = Number.isFinite(qtyNum) && qtyNum >= 1 ? Math.min(99, Math.floor(qtyNum)) : 1;
       const priceNum = Number(itemObj.price);
-      if (name && Number.isFinite(priceNum) && priceNum > 0 && priceNum <= 10_000_000) {
+      if (name && Number.isFinite(priceNum) && priceNum > 0 && priceNum <= MAX_EXACT_PAISE / 100) {
         items.push({ name, qty, price: Math.round(priceNum * 100) / 100 });
       }
     }

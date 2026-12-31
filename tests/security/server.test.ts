@@ -99,6 +99,15 @@ describe('AI routes', () => {
     t.diagnostic(`actual: ${JSON.stringify(r.body.draft)}`);
     assert.deepEqual([r.body.draft.amount, r.body.draft.paidBy, r.body.draft.participants, r.body.draft.items], [null, null, ['B'], []]);
   });
+  it('AI-08 a bill amount from the AI follows the same rule as a typed one', async () => {
+    const cases: Array<[unknown, number | null]> = [[1, null], [0, null], [0.5, null], [1.01, 1.01], [1200, 1200], ['1200.50', 1200.5], [1200.555, null], ['abc', null], [250000000, 250000000], [90071992547409.91, 90071992547409.91], [1e15, null], [1e30, null]];
+    const E = await makeUser('aiamount');
+    for (const [amount, want] of cases) {
+      answer = { status: 200, text: JSON.stringify({ desc: 'Dinner', amount }) };
+      const r = await post('/api/ai/parse-expense', { text: 'Dinner 1200', members: ['A'] }, E.token);
+      assert.equal(r.body.draft?.amount, want, `${amount}: ${JSON.stringify(r.body)}`);
+    }
+  });
   it('AI-04 unreadable answers and provider errors give a plain message without details', async (t) => {
     answer = { status: 200, text: 'not json' }; is(t, await post('/api/ai/parse-expense', { text: 'Dinner 1200', members: ['A'] }), 502);
     answer = { status: 400, text: '' }; const r = await post('/api/ai/ask', { question: 'hi' });

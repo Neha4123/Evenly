@@ -24,6 +24,7 @@ import {
   metrics,
   pairs,
   remainingToPay,
+  rupees,
   splitRest,
   toPaise,
 } from './ledger.ts';
@@ -35,18 +36,22 @@ describe('Evenly ledger & math', () => {
     assert.equal(toPaise(''), 0);
     assert.equal(toPaise('-500'), 0);
     assert.equal(toPaise('NaN'), 0);
-    assert.equal(toPaise('99999999'), 0);
+    assert.equal(toPaise('99999999'), 9999999900);
+    assert.equal(toPaise('0.29'), 29);
+    assert.equal(toPaise('33.333'), 3333);
+    assert.equal(toPaise('90071992547409.91'), Number.MAX_SAFE_INTEGER);
+    assert.equal(toPaise('90071992547409.92'), 0);
     assert.equal(fmt(960000), '₹9,600');
     assert.equal(fmt(-12550), '−₹125.50');
   });
 
   it('splits bills equally with exact rupee remainder distribution', () => {
-    const res = computeShares(100, 'equal', [
+    const res = computeShares(200, 'equal', [
       { id: 'a', on: true, val: '' },
       { id: 'b', on: true, val: '' },
       { id: 'c', on: true, val: '' },
     ]);
-    assert.deepEqual(res.shares, { a: 34, b: 33, c: 33 });
+    assert.deepEqual(res.shares, { a: 67, b: 67, c: 66 });
   });
 
   it('validates exact, percent, and weighted share modes and rejects negatives', () => {
@@ -93,6 +98,36 @@ describe('Evenly ledger & math', () => {
     assert.equal((res.shares!.a || 0) + (res.shares!.b || 0), 1100);
     assert.equal(res.shares!.a, 770);
     assert.equal(res.shares!.b, 330);
+  });
+
+  it('holds every split type to the bill rule, and lets a single part be under ₹1', () => {
+    const two = [{ id: 'a', on: true, val: '1' }, { id: 'b', on: true, val: '1' }];
+    for (const mode of ['equal', 'exact', 'percent', 'shares'] as const) {
+      assert.equal(computeShares(100, mode, two).error, 'Enter a bill amount greater than ₹1.');
+    }
+    assert.equal(itemShares(100, [{ name: 'Tea', price: '1', who: ['a'] }]).error, 'Enter a bill amount greater than ₹1.');
+    assert.deepEqual(computeShares(101, 'equal', two).shares, { a: 51, b: 50 });
+  });
+
+  it('splits very large bills to the exact paisa and shows them without rounding', () => {
+    for (const total of [100000000100, 900719925474099, Number.MAX_SAFE_INTEGER - 6]) {
+      const people = (vals: string[]) => vals.map((val, i) => ({ id: `p${i}`, on: true, val }));
+      const splits = [
+        computeShares(total, 'equal', people(['', '', ''])),
+        computeShares(total, 'percent', people(['33.34', '33.33', '33.33'])),
+        computeShares(total, 'shares', people(['1', '2.5', '7'])),
+        computeShares(total, 'exact', people([rupees(total - 1), '0.01'])),
+        itemShares(total, [{ name: 'x', price: '100', who: ['a', 'b', 'c'] }, { name: 'y', price: '7', who: ['b'] }]),
+      ];
+      for (const s of splits) {
+        assert.equal(s.error, undefined);
+        assert.equal(Object.values(s.shares!).reduce((x, y) => x + y, 0), total);
+      }
+      assert.equal(toPaise(rupees(total)), total);
+    }
+    assert.equal(fmt(Number.MAX_SAFE_INTEGER), '₹9,00,71,99,25,47,409.91');
+    assert.equal(rupees(12550), '125.5');
+    assert.equal(rupees(12505), '125.05');
   });
 
   it('splits remaining amount across unchecked amounts', () => {
