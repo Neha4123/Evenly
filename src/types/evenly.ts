@@ -81,6 +81,8 @@ export interface Reminder {
   tone: ToneKey | '';
   via: string;
   at: number;
+  /** The account that sent it. Only the sender and the person reminded can see a reminder. */
+  sender?: string;
 }
 
 export interface GroupNotice {
@@ -131,6 +133,14 @@ export interface JoinRequest {
   at: number;
 }
 
+/** What happened to a request of mine to join someone's group. */
+export interface MyJoinRequest {
+  id: string;
+  groupName: string;
+  status: 'pending' | 'accepted' | 'declined';
+  at: number;
+}
+
 export interface Profile {
   name: string;
   upi: string;
@@ -142,6 +152,10 @@ export interface Profile {
   read: Record<string, number>;
   avatar: AvatarRef;
   demo?: boolean;
+  /** Set once the person has answered the question about device notifications. */
+  askedNotify?: boolean;
+  /** Account events such as a changed password, newest last. */
+  events?: Array<{ key: string; at: number; text: string }>;
   plusPop?: number;
   plusAnswer?: string;
   plusAt?: number;
@@ -215,7 +229,7 @@ export interface PairSummary {
 
 export interface AlertItem {
   key: string;
-  type: 'expense' | 'confirm' | 'reminder' | 'deadline' | 'overdue' | 'invite' | 'people' | 'request';
+  type: 'expense' | 'confirm' | 'reminder' | 'deadline' | 'overdue' | 'invite' | 'people' | 'request' | 'security';
   who?: string;
   at: number;
   g: string;

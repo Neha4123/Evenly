@@ -1,4 +1,5 @@
 // Test only: one HTTPS address that looks like a Supabase project, plus a fake mailbox.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -21,7 +22,25 @@ const proxy = (q, r) => {
   p.on('error', () => { r.writeHead(502, cors); r.end('{}'); });
   q.pipe(p);
 };
-https.createServer({ key: fs.readFileSync(`${RUN}/key.pem`), cert: fs.readFileSync(`${RUN}/cert.pem`) }, proxy).listen(8443, '127.0.0.1');
+const gate = https.createServer({ key: fs.readFileSync(`${RUN}/key.pem`), cert: fs.readFileSync(`${RUN}/cert.pem`) }, proxy).listen(8443, '127.0.0.1');
+// Live updates. The hosted service finds the project by address and swaps the public key for an anon token; so does this.
+const enc = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
+const anon = () => {
+  const body = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ role: 'anon', exp: Math.floor(Date.now() / 1000) + 36000 })}`;
+  return `${body}.${crypto.createHmac('sha256', process.env.SECRET).update(body).digest('base64url')}`;
+};
+gate.on('upgrade', (q, s) => {
+  s.on('error', () => {});
+  const url = new URL(q.url, 'http://x');
+  if (!url.pathname.startsWith('/realtime/v1/')) return s.destroy();
+  url.searchParams.set('apikey', anon());
+  const up = net.connect(4000, '127.0.0.1', () => {
+    const lines = Object.entries({ ...q.headers, host: 'realtime-dev.localhost' }).map(([k, v]) => `${k}: ${v}`);
+    up.write(`GET /socket/${url.pathname.slice(13)}${url.search} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`);
+    s.pipe(up).pipe(s);
+  });
+  up.on('error', () => s.destroy());
+});
 
 http.createServer((_q, r) => r.end('<p>code={{ .Token }}</p>')).listen(8090, '127.0.0.1');
 

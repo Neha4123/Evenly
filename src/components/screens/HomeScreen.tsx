@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import {
   answerJoinRequest,
+  answerNotifyQuestion,
   getAllOpenPairs,
   meOf,
   navTo,
@@ -10,6 +11,7 @@ import {
   setRoute,
   useStore,
 } from '../../store/evenlyStore';
+import { askDevicePermission, devicePermission } from '../../lib/notify';
 import { SPARK_PATH } from '../../utils/constants';
 import { fmtDateLong, greeting } from '../../utils/format';
 import { fmt, ledger, live, pairs } from '../../utils/ledger';
@@ -192,6 +194,23 @@ export function HomeScreen() {
         onAccept={(r) => void answerJoinRequest(r.id, true)}
         onDecline={(r) => void answerJoinRequest(r.id, false)}
       />
+
+      {!data.profile.askedNotify && devicePermission() === 'default' ? (
+        <Card className="sage stack">
+          <strong>Want to know when a friend adds or settles something?</strong>
+          <p className="small muted">
+            Evenly can show a notification on this device. You can change this in Settings at any time.
+          </p>
+          <div className="acts">
+            <button type="button" className="btn sm" onClick={() => void askDevicePermission().then(answerNotifyQuestion)}>
+              Turn on
+            </button>
+            <button type="button" className="btn ghost sm" onClick={answerNotifyQuestion}>
+              Not now
+            </button>
+          </div>
+        </Card>
+      ) : null}
 
       {isAnonymous ? (
         <div className="banner">
