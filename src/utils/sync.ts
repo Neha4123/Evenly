@@ -85,6 +85,35 @@ export const ROWS = {
 
 export const GROUP_SELECT = `id,code,invite,inviteUntil:invite_until,name,owner,closed,createdAt:created_at,updatedAt:updated_at,members(id,name,erased,avatar,uid,joinedAt:joined_at,inactive,pos,contact:member_contacts(upi,phone,by:typed_by)),expenses(${ROWS.expenses}),settlements(${ROWS.settlements}),reminders(id,to:to_member,tone,via,at),notices(pos,at,by:by_member,what,desc:description,was),log:group_log(pos,at,by:by_member,what,m:member_id,was,became)`;
 
+/** The web API never returns more rows than this for one list, and gives no warning when it cuts a list short. */
+export const PAGE = 1000;
+
+/** Fetches the rest of any list that came back full, so balances are never worked out from part of a history. */
+export async function completeRow(
+  row: Record<string, any>,
+  fetchPage: (list: 'expenses' | 'settlements', from: number, to: number) => Promise<any[]>
+): Promise<void> {
+  for (const list of ['expenses', 'settlements'] as const) {
+    if ((row[list] || []).length < PAGE) continue;
+    const all = new Map<string, any>();
+    for (let from = 0; ; from += PAGE) {
+      const page = await fetchPage(list, from, from + PAGE - 1);
+      page.forEach((item) => all.set(item.id, item));
+      if (page.length < PAGE) break;
+    }
+    row[list] = [...all.values()];
+  }
+}
+
+/** After a save, takes over the edit times the database gave, so the next edit is not mistaken for an outdated one. */
+export function stampVersions(saved: Group, reply: unknown): void {
+  const versions = (reply as { versions?: Record<string, number> } | null)?.versions;
+  if (!versions) return;
+  saved.expenses.forEach((e) => {
+    if (e.id in versions) e.editedAt = Number(versions[e.id]) || undefined;
+  });
+}
+
 export function diffGroup(prev: Group, next: Group): Array<Record<string, any>> {
   const ops: Array<Record<string, any>> = [];
   if (prev.name !== next.name || !!prev.closed !== !!next.closed) {

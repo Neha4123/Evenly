@@ -318,7 +318,7 @@ describe('Expenses', () => {
   it('EXP-26 an older bill of ₹1 or less can still be cancelled, or corrected to more than ₹1, but not to another small amount', async (t) => {
     const old = [expense('me', 300, { me: 300 }), expense('me', 300, { me: 300 })];
     await A.ops(g.gid, old);
-    sql(`alter table expenses disable trigger evenly_bill_minimum; update expense_shares set amount=50 where expense_id in ('${old[0].id}','${old[1].id}'); update expenses set amount=50 where id in ('${old[0].id}','${old[1].id}'); alter table expenses enable trigger evenly_bill_minimum`);
+    sql(`alter table expenses disable trigger evenly_bill_minimum; begin; update expense_shares set amount=50 where expense_id in ('${old[0].id}','${old[1].id}'); update expenses set amount=50 where id in ('${old[0].id}','${old[1].id}'); commit; alter table expenses enable trigger evenly_bill_minimum`);
     yes(t, await A.ops(g.gid, [{ ...old[0], amount: 50, shares: { me: 50 }, cancelled: true, ver: 0 }]));
     no(t, await A.ops(g.gid, [{ ...old[1], amount: 60, shares: { me: 60 }, ver: 0 }]));
     yes(t, await A.ops(g.gid, [{ ...old[1], amount: 200, shares: { me: 200 }, ver: 0 }]));

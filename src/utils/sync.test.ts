@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Group } from '../types/evenly';
-import { diffGroup, fromRow, rebaseGroup } from './sync';
+import { completeRow, diffGroup, fromRow, PAGE, rebaseGroup, stampVersions } from './sync';
 
 function makeGroup(): Group {
   return {
@@ -137,4 +137,26 @@ test('fromRow maps Supabase row contacts, shares, weights, and pcts cleanly', ()
   assert.equal(mapped.members[1].upi, '');
   assert.deepEqual(mapped.expenses[0].shares, { m1: 49950, m2: 49950 });
   assert.deepEqual(mapped.expenses[0].pcts, { m1: 50, m2: 50 });
+});
+
+test('completeRow fetches the pages behind a full list and leaves short lists alone', async () => {
+  const all = Array.from({ length: 2300 }, (_, i) => ({ id: `e${i}` }));
+  const asked: string[] = [];
+  const row: Record<string, any> = { expenses: all.slice(500, 500 + PAGE), settlements: [{ id: 's1' }] };
+  await completeRow(row, async (list, from, to) => {
+    asked.push(`${list} ${from}-${to}`);
+    return all.slice(from, to + 1);
+  });
+  assert.equal(row.expenses.length, 2300);
+  assert.equal(new Set(row.expenses.map((e: any) => e.id)).size, 2300);
+  assert.equal(row.settlements.length, 1);
+  assert.deepEqual(asked, ['expenses 0-999', 'expenses 1000-1999', 'expenses 2000-2999']);
+});
+
+test('stampVersions takes over the edit times of the database and ignores an empty answer', () => {
+  const g = { expenses: [{ id: 'a', editedAt: 5 }, { id: 'b', editedAt: 7 }] } as any;
+  stampVersions(g, null);
+  assert.equal(g.expenses[0].editedAt, 5);
+  stampVersions(g, { versions: { a: 99 } });
+  assert.deepEqual(g.expenses.map((e: any) => e.editedAt), [99, 7]);
 });

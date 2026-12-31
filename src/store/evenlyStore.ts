@@ -92,7 +92,7 @@ import {
   type PlusDemoState,
   type PlusPlan,
 } from '../utils/plus';
-import { diffGroup, fromRow, GROUP_SELECT, rebaseGroup } from '../utils/sync';
+import { completeRow, diffGroup, fromRow, GROUP_SELECT, rebaseGroup, ROWS, stampVersions } from '../utils/sync';
 import {
   DEFAULT_INIT_TIMEOUT_MS,
   type InitStatus,
@@ -762,6 +762,22 @@ function enqueueGroupSync(next: Group) {
     .then(() => syncGroupToSupabase(snapshot));
 }
 
+/** Loads the rest of a long history: one request returns at most 1,000 expenses or payments per group. */
+async function withFullHistory(row: any): Promise<any> {
+  await completeRow(row, async (list, from, to) => {
+    const { data, error } = await supabase!
+      .from(list)
+      .select(ROWS[list])
+      .eq('group_id', row.id)
+      .order('at')
+      .order('id')
+      .range(from, to);
+    if (error) throw error;
+    return data || [];
+  });
+  return row;
+}
+
 async function syncGroupToSupabase(next: Group) {
   if (!supabase || !state.userId || state.samplePreviewActive) return;
   const prev = lastSyncedGroups[next.id];
@@ -771,7 +787,7 @@ async function syncGroupToSupabase(next: Group) {
   state = { ...state, syncState: 'saving', syncError: '' };
   emit();
   try {
-    const { error } = await supabase.rpc('change_group', {
+    const { data: reply, error } = await supabase.rpc('change_group', {
       p_group: next.id,
       p_ops: ops,
     });
@@ -783,7 +799,7 @@ async function syncGroupToSupabase(next: Group) {
         .eq('id', next.id)
         .maybeSingle();
       if (row) {
-        const remote = fromRow(row);
+        const remote = fromRow(await withFullHistory(row));
         // P0001 is one of the database's own rules saying no: show the real state and its reason, do not keep the change.
         if (error.code === 'P0001' && !error.message.startsWith('Conflict')) {
           lastSyncedGroups[next.id] = clone(remote);
@@ -813,6 +829,7 @@ async function syncGroupToSupabase(next: Group) {
       throw error;
     }
     lastSyncedGroups[next.id] = clone(next);
+    stampVersions(lastSyncedGroups[next.id], reply);
     state = { ...state, syncState: 'saved', syncError: '' };
   } catch {
     state = {
@@ -985,7 +1002,7 @@ async function hydrateSupabaseUser(
 
     lastSyncedGroups = {};
     if (Array.isArray(groupsRes.data)) {
-      const parsed = groupsRes.data.map(fromRow);
+      const parsed = (await Promise.all(groupsRes.data.map(withFullHistory))).map(fromRow);
       parsed.forEach((g) => {
         const myMem = g.members.find((m) => m.uid === user.id);
         g.me = myMem?.id || g.members[0]?.id || 'me';
@@ -1915,7 +1932,7 @@ export async function answerJoinRequest(reqId: string, accept: boolean): Promise
           .eq('id', req.groupId)
           .maybeSingle();
         if (row) {
-          const refreshed = fromRow(row);
+          const refreshed = fromRow(await withFullHistory(row));
           const myMem = refreshed.members.find((m) => m.uid === state.userId);
           refreshed.me =
             myMem?.id ||

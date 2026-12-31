@@ -8,7 +8,9 @@
 #
 # Needs: Docker, Postgres 15+ server programs, Node 22, openssl.
 # SQL_REF=<git ref> loads the supabase/*.sql files from that commit instead of the working tree.
-# SKIP_HARDENING=1 leaves out supabase/security_hardening.sql and bill_amount_rules.sql, to show what it changes.
+# PG_IMAGE=postgres:17 uses that Docker image as the database server instead of the installed one.
+# SKIP_INTEGRITY=1 leaves out supabase/database_integrity.sql, to show what it changes.
+# SKIP_HARDENING=1 leaves out security_hardening.sql, bill_amount_rules.sql and database_integrity.sql, to show what it changes.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 RUN=${STACK_DIR:-/tmp/evenly-stack}; PG=$RUN/pg; PORT_DB=5544
@@ -16,15 +18,20 @@ PGB=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
 SECRET=local-test-secret-local-test-secret-123
 as() { if [ "$(id -u)" = 0 ]; then su postgres -s /bin/bash -c "$1"; else bash -c "$1"; fi; }
 down() {
-  docker rm -f evenly-test-auth evenly-test-rest >/dev/null 2>&1 || true
+  docker rm -f evenly-test-auth evenly-test-rest evenly-test-pg >/dev/null 2>&1 || true
   if [ -f "$RUN/gateway.pid" ]; then kill "$(cat "$RUN/gateway.pid")" 2>/dev/null || true; rm -f "$RUN/gateway.pid"; fi
   if [ -f "$PG/PG_VERSION" ]; then as "$PGB/pg_ctl -D $PG -m immediate stop" >/dev/null 2>&1 || true; rm -rf "$PG"; fi
 }
 [ "${1:-}" = down ] && { down; exit 0; }
-[ "${1:-}" = up ] || { sed -n 2,13p "$0"; exit 1; }
+[ "${1:-}" = up ] || { sed -n 2,15p "$0"; exit 1; }
 KIND=${2:-fresh}
 down; mkdir -p "$RUN/mail" "$RUN/sql"; rm -f "$RUN"/mail/* "$RUN"/sql/*; chmod 777 "$RUN"
-as "mkdir -p $PG && $PGB/initdb -D $PG -U boss -A trust >/dev/null && $PGB/pg_ctl -D $PG -w -l $RUN/pg.log -o '-p $PORT_DB -k /tmp -c fsync=off -c listen_addresses=127.0.0.1' start >/dev/null"
+if [ -n "${PG_IMAGE:-}" ]; then
+  docker run -d --name evenly-test-pg --network host -e POSTGRES_USER=boss -e POSTGRES_HOST_AUTH_METHOD=trust "$PG_IMAGE" -p $PORT_DB -c fsync=off -c listen_addresses=127.0.0.1 >/dev/null
+  for _ in $(seq 80); do sleep .5; psql -q -h 127.0.0.1 -p $PORT_DB -U boss -d boss -c 'select 1' >/dev/null 2>&1 && break; done
+else
+  as "mkdir -p $PG && $PGB/initdb -D $PG -U boss -A trust >/dev/null && $PGB/pg_ctl -D $PG -w -l $RUN/pg.log -o '-p $PORT_DB -k /tmp -c fsync=off -c listen_addresses=127.0.0.1' start >/dev/null"
+fi
 sql() { PGOPTIONS="-c client_min_messages=warning" psql -q -h 127.0.0.1 -p $PORT_DB -v ON_ERROR_STOP=1 "$@"; }
 sql -U boss -d postgres -f "$HERE/roles.sql"
 
@@ -48,6 +55,7 @@ if [ "$KIND" = existing ]; then
   FILES="upgrade_existing onboarding_notifications legal_consent_migration enforce_single_admin"
 else FILES="schema onboarding_notifications legal_consent_migration enforce_single_admin"; fi
 [ -n "${SKIP_HARDENING:-}" ] || FILES="$FILES security_hardening bill_amount_rules"
+[ -n "${SKIP_HARDENING:-}${SKIP_INTEGRITY:-}" ] || FILES="$FILES database_integrity"
 for f in $FILES; do load "supabase/$f.sql" || { echo "FAILED: supabase/$f.sql"; [ -n "${KEEP_GOING:-}" ] || exit 1; }; done
 
 [ -f "$RUN/cert.pem" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$RUN/key.pem" -out "$RUN/cert.pem" 2>/dev/null

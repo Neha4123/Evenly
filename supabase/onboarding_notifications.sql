@@ -12,6 +12,8 @@
 --      never exposes raw user email addresses, phone numbers, or OTP tokens.
 --   6. No OTP codes are ever stored in plain text.
 
+begin; -- all or nothing: if any line fails, none of this file is kept
+
 create extension if not exists pgcrypto;
 
 -- ---------------------------------------------------------------------------
@@ -344,3 +346,5 @@ $$;
 
 revoke all on function public.admin_notification_overview() from public, anon;
 grant execute on function public.admin_notification_overview() to authenticated;
+
+commit;

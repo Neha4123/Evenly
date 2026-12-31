@@ -298,7 +298,9 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   │   └── send-welcome-notifications/
 │   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
 │   ├── security_hardening.sql         # Checks on every change; safe to repeat
-│   ├── bill_amount_rules.sql          # Bill amount rule; run last, safe to repeat
+│   ├── bill_amount_rules.sql          # Bill amount rule; safe to repeat
+│   ├── database_integrity.sql         # Money log, totals, locking, repeats, speed; run last, safe to repeat
+│   ├── database_integrity_undo.sql    # Takes database_integrity.sql away again
 │   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
 │   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
@@ -354,8 +356,10 @@ VITE_TURNSTILE_KEY=""
 
 ### 3. Apply database schema (when using Supabase)
 
-- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql` and `bill_amount_rules.sql` from `supabase/` in the Supabase SQL Editor, in this order.
-- **Existing database:** Run `upgrade_existing.sql`, then the same five files after it. `security_hardening.sql` comes after the others, and `bill_amount_rules.sql` always comes last.
+- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql`, `bill_amount_rules.sql` and `database_integrity.sql` from `supabase/` in the Supabase SQL Editor, in this order.
+- **Existing database:** Run `upgrade_existing.sql`, then the same six files after it. The last three always run in this order: `security_hardening.sql`, `bill_amount_rules.sql`, `database_integrity.sql`. Run those three again after any other file.
+- **Health check:** `select * from app.health_check();` in the SQL Editor compares all balances with the records. Every row should say 0.
+- **Database tests:** `bash tests/security/stack.sh up existing` (or `fresh`), then `npm run test:database`. Findings and results: [EVENLY_DATABASE_AUDIT.md](EVENLY_DATABASE_AUDIT.md).
 - **Bill amounts:** A bill must be more than ₹1 with at most two decimals, and there is no business maximum. The rule is in `src/utils/bill.ts` (form and server) and `supabase/bill_amount_rules.sql` (database). Run the SQL file before deploying the matching app version, otherwise bills above ₹1 crore are refused by the old database limit.
 
 ### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)
