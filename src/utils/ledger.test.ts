@@ -23,6 +23,7 @@ import {
   lots,
   metrics,
   pairs,
+  remainingToPay,
   splitRest,
   toPaise,
 } from './ledger.ts';
@@ -183,5 +184,15 @@ describe('Evenly ledger & math', () => {
     const rebased = rebaseGroup(remote, base, local);
     assert.equal(rebased.group.name, 'Goa 2026');
     assert.deepEqual(rebased.lost, ['Beach house']);
+  });
+});
+
+describe('Remaining to pay', () => {
+  it('leaves out payments already waiting for confirmation, so nobody pays twice', () => {
+    assert.equal(remainingToPay({ net: -50000, outClaim: 0 }), 50000);
+    assert.equal(remainingToPay({ net: -50000, outClaim: 20000 }), 30000);
+    assert.equal(remainingToPay({ net: -50000, outClaim: 50000 }), 0);
+    assert.equal(remainingToPay({ net: -50000, outClaim: 60000 }), 0);
+    assert.equal(remainingToPay({ net: 50000, outClaim: 0 }), 0);
   });
 });

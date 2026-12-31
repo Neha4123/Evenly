@@ -349,8 +349,9 @@ async function createServer() {
   const cspDirectives = [
     "default-src 'self'",
     IS_PROD
-      ? "script-src 'self'"
-      : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      ? "script-src 'self' https://challenges.cloudflare.com"
+      : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com",
+    "frame-src 'self' https://challenges.cloudflare.com",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "img-src 'self' data: blob:",

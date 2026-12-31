@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isSupabaseConfigured, TURNSTILE_KEY } from '../../lib/supabase';
 import {
   createGroup,
   getSignupDraft,
@@ -37,6 +37,7 @@ import {
 } from '../../utils/onboarding';
 import { Avatar } from '../ui/Avatar';
 import { AuroraBg, Magnet } from '../ui/MotionBits';
+import { Turnstile, type TurnstileStatus } from '../ui/Turnstile';
 import {
   AgreeBoxes,
   Card,
@@ -56,6 +57,18 @@ function AuthLogoHeader() {
     </div>
   );
 }
+
+function InviteNotice({ code }: { code: string | null }) {
+  if (!code) return null;
+  return (
+    <div className="banner" role="status">
+      <strong>A friend invited you to their group.</strong> Create an account or sign in, then you can
+      ask to join with code {formatCode(code)}.
+    </div>
+  );
+}
+
+const BOT_CHECK_WAIT = 'Please finish the security check above, then try again.';
 
 export function OnboardingScreen() {
   const { data, route, pendingOtpEmail, otpSentAt, userId, consentRecord } = useStore();
@@ -111,6 +124,23 @@ export function OnboardingScreen() {
     updateSignupDraft({ legalAccepted: val });
     if (val && err === CONSENT_REQUIRED_ERROR) setErr('');
   };
+
+  // Bot check. If it cannot load we still send the request, and Supabase decides whether to allow it.
+  const [botCheck, setBotCheck] = useState<{ status: TurnstileStatus; token: string }>({
+    status: 'pending',
+    token: '',
+  });
+  const [botCheckUses, setBotCheckUses] = useState(0);
+  const waitingForBotCheck = Boolean(TURNSTILE_KEY) && botCheck.status === 'pending';
+  const captchaToken = botCheck.token || undefined;
+  const botCheckWidget = TURNSTILE_KEY ? (
+    <Turnstile
+      key={route.authMode}
+      siteKey={TURNSTILE_KEY}
+      resetKey={botCheckUses}
+      onChange={(status, token) => setBotCheck({ status, token })}
+    />
+  ) : null;
 
   // OTP verification state
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
@@ -222,15 +252,20 @@ export function OnboardingScreen() {
     const handleResend = async () => {
       setErr('');
       setInfo('');
+      if (waitingForBotCheck) {
+        setErr(BOT_CHECK_WAIT);
+        return;
+      }
       setBusy(true);
       try {
-        const res = await resendEmailOtp(otpEmail);
+        const res = await resendEmailOtp(otpEmail, captchaToken);
         if (res.error) setErr(res.error);
         else if (res.message) {
           setInfo(res.message);
           setResendSec(OTP_RESEND_COOLDOWN_SEC);
         }
       } finally {
+        setBotCheckUses((n) => n + 1);
         setBusy(false);
       }
     };
@@ -306,6 +341,8 @@ export function OnboardingScreen() {
             </Magnet>
           </form>
 
+          {botCheckWidget}
+
           <div className="line small" style={{ justifyContent: 'space-between' }}>
             <button
               type="button"
@@ -351,8 +388,13 @@ export function OnboardingScreen() {
         const consentCheck = validateSignupConsent(legalAccepted);
         if (!consentCheck.ok) {
           setErr(CONSENT_REQUIRED_ERROR);
+          document.getElementById('auth-legal-consent')?.focus();
           return;
         }
+      }
+      if (route.authMode !== 'new' && waitingForBotCheck) {
+        setErr(BOT_CHECK_WAIT);
+        return;
       }
       setBusy(true);
       try {
@@ -363,15 +405,16 @@ export function OnboardingScreen() {
             name,
             signupPhone,
             whatsappConsent,
-            legalAccepted
+            legalAccepted,
+            captchaToken
           );
           if (res.error) setErr(res.error);
           else if (res.message) setInfo(res.message);
         } else if (route.authMode === 'in') {
-          const resErr = await signInWithEmail(email, password);
+          const resErr = await signInWithEmail(email, password, captchaToken);
           if (resErr) setErr(resErr);
         } else if (route.authMode === 'forgot') {
-          const res = await sendPasswordReset(email);
+          const res = await sendPasswordReset(email, captchaToken);
           if (res.error) setErr(res.error);
           else if (res.message) setInfo(res.message);
         } else if (route.authMode === 'new') {
@@ -379,6 +422,7 @@ export function OnboardingScreen() {
           if (resErr) setErr(resErr);
         }
       } finally {
+        setBotCheckUses((n) => n + 1);
         setBusy(false);
       }
     };
@@ -413,6 +457,7 @@ export function OnboardingScreen() {
                 : 'Welcome back.'}
             </p>
           ) : null}
+          <InviteNotice code={route.joinCode} />
           {!isSupabaseConfigured ? (
             <p className="small muted">
               Live email sign-in isn&apos;t connected on this deployment yet. Add{' '}
@@ -510,6 +555,8 @@ export function OnboardingScreen() {
                 />
               ) : null}
 
+              {route.authMode !== 'new' ? botCheckWidget : null}
+
               <FieldError message={err} />
               {info ? (
                 <p className="small pos" role="status">
@@ -521,7 +568,7 @@ export function OnboardingScreen() {
                 <button
                   type="submit"
                   className="btn wide"
-                  disabled={busy || (isSignUp && !legalAccepted)}
+                  disabled={busy}
                 >
                   {busy
                     ? 'Working…'
@@ -586,7 +633,9 @@ export function OnboardingScreen() {
     );
   }
 
-  const effectiveStep = Boolean(userId) && route.step === 0 ? 1 : route.step;
+  // Setting up a profile or group needs an account, whatever address was opened.
+  const effectiveStep =
+    isSupabaseConfigured && !userId ? 0 : userId && route.step === 0 ? 1 : route.step;
 
   return (
     <div className="stack">
@@ -611,6 +660,7 @@ export function OnboardingScreen() {
             Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
             and travel groups.
           </p>
+          <InviteNotice code={route.joinCode} />
           <Card className="how">
             <div>
               <span>
@@ -717,7 +767,6 @@ export function OnboardingScreen() {
           <button
             type="button"
             className="btn wide"
-            disabled={!privacy || !terms}
             onClick={() => {
               if (!name.trim()) {
                 setErr('Enter your name to continue.');
@@ -725,6 +774,7 @@ export function OnboardingScreen() {
               }
               if (!privacy || !terms) {
                 setErr(CONSENT_REQUIRED_ERROR);
+                document.getElementById('ob-legal-consent')?.focus();
                 return;
               }
               const upiErr = updateProfile({

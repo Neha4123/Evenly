@@ -1,15 +1,16 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   changeDraftMode,
   closeSheet,
   patchDraft,
+  reopenExpenseFromUrl,
   runAiParseExpense,
   runAiScanBill,
   saveExpenseDraft,
   switchDraftGroup,
   useStore,
 } from '../../store/evenlyStore';
-import type { SplitMode } from '../../types/evenly';
+import type { ExpenseDraft, Group, SplitMode } from '../../types/evenly';
 import { SPLIT_COLORS } from '../../utils/constants';
 import { uid } from '../../utils/format';
 import { computeShares, fmt, itemShares, rupees, splitRest, toPaise } from '../../utils/ledger';
@@ -26,12 +27,22 @@ const MODE_OPTIONS: Array<{ value: SplitMode; label: string }> = [
 ];
 
 export function ExpenseFormScreen() {
-  const { data, draft, aiAvailable } = useStore();
-  const billInputRef = useRef<HTMLInputElement>(null);
-  if (!draft) return null;
+  const { data, draft } = useStore();
+  const group = draft ? data.groups.find((g) => g.id === draft.groupId) || data.groups[0] : undefined;
+  const ready = Boolean(draft && group);
 
-  const group = data.groups.find((g) => g.id === draft.groupId) || data.groups[0];
-  if (!group) return null;
+  // Drafts live in memory, so a refresh or a direct link arrives here without one.
+  useEffect(() => {
+    if (!ready) reopenExpenseFromUrl();
+  }, [ready]);
+
+  if (!draft || !group) return null;
+  return <ExpenseForm draft={draft} group={group} />;
+}
+
+function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
+  const { data, aiAvailable } = useStore();
+  const billInputRef = useRef<HTMLInputElement>(null);
 
   const members = group.members.filter((m) => draft.parts[m.id] !== undefined);
   const total = toPaise(draft.amount);
