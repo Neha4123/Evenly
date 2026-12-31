@@ -597,6 +597,20 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
       }
     });
 
+    (g.reminders || []).forEach((r) => {
+      if (r.to !== me || r.via !== 'in_app' || now - r.at > 14 * DAY) return;
+      const from = g.members.find((m) => m.uid && m.uid === r.sender);
+      const open = from ? pairs(g, me, now).find((p) => p.other === from.id && p.net < 0) : undefined;
+      out.push({
+        key: `f:${g.id}:${r.id}`,
+        type: 'reminder',
+        who: from?.id,
+        at: r.at,
+        g: g.id,
+        text: `${from?.name || 'A friend'} sent you a friendly test reminder${open ? ` about ${fmt(-open.net)}` : ''} in ${g.name}. No real money is involved.`,
+      });
+    });
+
     pairs(g, me, now).forEach((p) => {
       if (!p.net) return;
       const key = `${g.id}:${p.other}:${p.since}`;

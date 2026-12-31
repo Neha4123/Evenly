@@ -21,7 +21,7 @@ import {
 } from '../ui/Shared';
 
 export function GroupsScreen() {
-  const { data, requests, route, userId } = useStore();
+  const { data, requests, route, userId, myRequests } = useStore();
   const [name, setName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
   const [error, setError] = useState('');
@@ -140,6 +140,18 @@ export function GroupsScreen() {
         </form>
         {joinMsg ? <p className="small muted">{joinMsg}</p> : null}
         {joinErr ? <FieldError message={joinErr} /> : null}
+        {myRequests.length ? (
+          <div className="list" aria-label="Your requests to join">
+            {myRequests.slice(0, 5).map((r) => (
+              <div key={r.id} className="item line small">
+                <span>{r.groupName}</span>
+                <span className={`chip ${r.status === 'pending' ? 'soon' : r.status === 'accepted' ? 'done' : 'plain'}`}>
+                  {r.status === 'pending' ? 'Waiting for the creator' : r.status === 'accepted' ? 'Accepted' : 'Declined'}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {foundGroup ? (
           <div className="panel stack" style={{ gap: 8 }}>
             <p className="small">
@@ -164,6 +176,19 @@ export function GroupsScreen() {
               }}
             >
               Ask to join
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={joinBusy}
+              onClick={() => {
+                setFoundGroup(null);
+                setJoinCode('');
+                clearJoinInvite();
+                setJoinMsg('Invitation declined. Nobody was told, and you can use the link again later.');
+              }}
+            >
+              No, thanks
             </button>
           </div>
         ) : null}

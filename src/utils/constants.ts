@@ -13,6 +13,7 @@ export const PREF_LABELS: Record<string, string> = {
   reminder: 'Still to pay',
   deadline: '7-day reminders',
   invite: 'Friends joining',
+  security: 'Account and security',
   people: TEST_MODE ? 'Name changes' : 'Name and UPI ID changes',
 };
 
@@ -20,7 +21,7 @@ export const PREF_GROUPS: Record<string, string[]> = {
   deadline: ['deadline', 'overdue'],
 };
 
-export const PREF_FIXED: string[] = ['people'];
+export const PREF_FIXED: string[] = ['people', 'security'];
 
 export const STATUS_META: Record<PairStatus, [string, string]> = {
   pending: ['Pending', 'plain'],

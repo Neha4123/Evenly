@@ -222,6 +222,13 @@ export function AssistantScreen() {
                     </div>
                   )}
 
+                  {targetMember.uid ? (
+                    <p className="small muted">
+                      “Send in Evenly” gives {targetMember.name} a short notification with the amount. Copy this message, or
+                      open WhatsApp, to send your own words.
+                    </p>
+                  ) : null}
+
                   <div className="acts">
                     <button
                       type="button"
@@ -230,6 +237,16 @@ export function AssistantScreen() {
                     >
                       {route.remindEdit ? 'Done editing' : 'Edit message'}
                     </button>
+                    {targetMember.uid ? (
+                      <button
+                        type="button"
+                        className="btn sm"
+                        disabled={Boolean(limitErr)}
+                        onClick={() => logReminder(activeTarget.g.id, activeTarget.p.other, route.remindTone, 'in_app')}
+                      >
+                        Send in Evenly
+                      </button>
+                    ) : null}
                     <CopyButton
                       text={route.remindDraft}
                       label="Copy"
@@ -239,7 +256,7 @@ export function AssistantScreen() {
                     />
                     {waHref ? (
                       <a
-                        className="btn sm"
+                        className={targetMember.uid ? 'btn ghost sm' : 'btn sm'}
                         href={waHref}
                         target="_blank"
                         rel="noopener noreferrer"
