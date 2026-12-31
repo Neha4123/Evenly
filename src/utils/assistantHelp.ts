@@ -28,6 +28,16 @@ export const asksWhenIJoined = (low: string): boolean =>
   /\b(when|what (date|day|time|month|year)|how long|how many days|since|date|did|have|am)\b/.test(low) &&
   /\b(join(ed|ing)?|sign(ed)?[ -]?up|regist\w+|start(ed)? (using|with|on)|been (on|using|with|a member|here)|member since|(create|created|creating|made|make|open|opened) (my|an|this|the) (evenly )?account|account (was |is )?(created|made|opened)|using evenly)\b/.test(low);
 
+/** "Can Kabir see my email?" asks who sees it, not what it is. */
+export function answerWhoSees(low: string): string | null {
+  if (!/\b(see|sees|view|visible|shown|show|shared|share|know|knows|hidden|private|public)\b/.test(low) || /\bhow (do|can|to)\b/.test(low)) return null;
+  if (!/\b(can|could|does|do|will|is|are|who|which)\b/.test(low) || /\b(show|tell) me\b|\bcan i (see|view)\b/.test(low)) return null;
+  if (/\bmy\b.*\bpasswords?\b/.test(low)) return 'Nobody in your groups can see your password.';
+  if (/\bmy\b.*\b(email|e-mail|mail)\b/.test(low)) return `${/\bwho\b/.test(low) ? '' : 'No. '}Evenly does not show your email address to the people in your groups. They see your name and picture, and your phone number if one is saved in the group.`;
+  if (/\bmy\b.*\b(phone|whatsapp|mobile|contact)( ?number)?\b|\bmy number\b/.test(low)) return 'People in your group can see your phone number if one is saved there. Nobody outside your groups can.';
+  return null;
+}
+
 /** Questions about the person's own account. Null when it is about something else. */
 export function answerAccount(low: string, account: Account, now: number): string | null {
   if (/\bhow (do|can|to|should)\b|\b(change|edit|update|delete|remove|forgot|reset)\b/.test(low)) return null;

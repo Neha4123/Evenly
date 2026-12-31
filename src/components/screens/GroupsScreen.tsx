@@ -8,7 +8,7 @@ import {
   requestToJoinGroup,
   useStore,
 } from '../../store/evenlyStore';
-import { formatCode, normalizeCode } from '../../utils/format';
+import { formatCode, normalizeCode, plural } from '../../utils/format';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { ledger } from '../../utils/ledger';
 import {
@@ -34,9 +34,13 @@ export function GroupsScreen() {
   const [joinErr, setJoinErr] = useState('');
   const [foundGroup, setFoundGroup] = useState<{ code: string; name: string; memberCount?: number } | null>(null);
   const [joinBusy, setJoinBusy] = useState(false);
+  // Someone who came through an invite sees it first. It stays there after they answer, so the reply is in view.
+  const [invited, setInvited] = useState(Boolean(route.joinCode));
+  const joinFirst = invited || (!data.groups.length && myRequests.some((r) => r.status === 'pending'));
 
   useEffect(() => {
     if (route.joinCode) {
+      setInvited(true);
       setJoinCode(formatCode(route.joinCode));
       void handleLookup(route.joinCode);
     }
@@ -91,6 +95,80 @@ export function GroupsScreen() {
     void handleLookup(joinCode);
   };
 
+  const joinCard = (
+    <Card className="stack">
+      <SectionTitle>Join a group</SectionTitle>
+      {foundGroup ? (
+        <div className="panel stack" style={{ gap: 8 }}>
+          <p className="small">
+            Found <strong>{foundGroup.name}</strong>
+            {foundGroup.memberCount ? ` · ${plural(foundGroup.memberCount, 'member')}` : ''}.
+          </p>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={joinBusy}
+            onClick={async () => {
+              setJoinBusy(true);
+              const err = await requestToJoinGroup(foundGroup.code);
+              setJoinBusy(false);
+              if (err) setJoinErr(err);
+              else {
+                setFoundGroup(null);
+                setJoinCode('');
+                clearJoinInvite();
+                setJoinMsg('Request sent! The group owner will review it.');
+              }
+            }}
+          >
+            Ask to join
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={joinBusy}
+            onClick={() => {
+              setFoundGroup(null);
+              setJoinCode('');
+              clearJoinInvite();
+              setJoinMsg('Invitation declined. Nobody was told, and you can use the link again later.');
+            }}
+          >
+            No, thanks
+          </button>
+        </div>
+      ) : null}
+      <p className="small muted">Have an invite code from a friend? Paste it below.</p>
+      <form className="askrow" onSubmit={handleJoin}>
+        <input
+          type="text"
+          value={joinCode}
+          placeholder="XXXX-XXXX"
+          aria-label="Invite code"
+          maxLength={12}
+          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+        />
+        <button type="submit" className="btn" disabled={joinBusy}>
+          {joinBusy ? 'Checking…' : 'Find'}
+        </button>
+      </form>
+      {joinMsg ? <p className="small muted">{joinMsg}</p> : null}
+      {joinErr ? <FieldError message={joinErr} /> : null}
+      {myRequests.length ? (
+        <div className="list" aria-label="Your requests to join">
+          {myRequests.slice(0, 5).map((r) => (
+            <div key={r.id} className="item line small">
+              <span>{r.groupName}</span>
+              <span className={`chip ${r.status === 'pending' ? 'soon' : r.status === 'accepted' ? 'done' : 'plain'}`}>
+                {r.status === 'pending' ? 'Waiting for the creator' : r.status === 'accepted' ? 'Accepted' : 'Declined'}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </Card>
+  );
+
   return (
     <div className="stack">
       <Title text="Groups" />
@@ -102,9 +180,11 @@ export function GroupsScreen() {
         onDecline={(r) => void answerJoinRequest(r.id, false)}
       />
 
+      {joinFirst ? joinCard : null}
+
       {data.groups.length ? (
         <GroupList groups={data.groups} netOf={netOf} />
-      ) : (
+      ) : joinFirst ? null : (
         <Card>
           <p className="muted">No groups yet. Create one below to get started.</p>
         </Card>
@@ -148,77 +228,7 @@ export function GroupsScreen() {
         </form>
       </Card>
 
-      <Card className="stack">
-        <SectionTitle>Join a group</SectionTitle>
-        <p className="small muted">Have an invite code from a friend? Paste it below.</p>
-        <form className="askrow" onSubmit={handleJoin}>
-          <input
-            type="text"
-            value={joinCode}
-            placeholder="XXXX-XXXX"
-            aria-label="Invite code"
-            maxLength={12}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-          />
-          <button type="submit" className="btn" disabled={joinBusy}>
-            {joinBusy ? 'Checking…' : 'Find'}
-          </button>
-        </form>
-        {joinMsg ? <p className="small muted">{joinMsg}</p> : null}
-        {joinErr ? <FieldError message={joinErr} /> : null}
-        {myRequests.length ? (
-          <div className="list" aria-label="Your requests to join">
-            {myRequests.slice(0, 5).map((r) => (
-              <div key={r.id} className="item line small">
-                <span>{r.groupName}</span>
-                <span className={`chip ${r.status === 'pending' ? 'soon' : r.status === 'accepted' ? 'done' : 'plain'}`}>
-                  {r.status === 'pending' ? 'Waiting for the creator' : r.status === 'accepted' ? 'Accepted' : 'Declined'}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {foundGroup ? (
-          <div className="panel stack" style={{ gap: 8 }}>
-            <p className="small">
-              Found <strong>{foundGroup.name}</strong>
-              {foundGroup.memberCount ? ` · ${foundGroup.memberCount} members` : ''}.
-            </p>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={joinBusy}
-              onClick={async () => {
-                setJoinBusy(true);
-                const err = await requestToJoinGroup(foundGroup.code);
-                setJoinBusy(false);
-                if (err) setJoinErr(err);
-                else {
-                  setFoundGroup(null);
-                  setJoinCode('');
-                  clearJoinInvite();
-                  setJoinMsg('Request sent! The group owner will review it.');
-                }
-              }}
-            >
-              Ask to join
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={joinBusy}
-              onClick={() => {
-                setFoundGroup(null);
-                setJoinCode('');
-                clearJoinInvite();
-                setJoinMsg('Invitation declined. Nobody was told, and you can use the link again later.');
-              }}
-            >
-              No, thanks
-            </button>
-          </div>
-        ) : null}
-      </Card>
+      {joinFirst ? null : joinCard}
     </div>
   );
 }
