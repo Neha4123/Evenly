@@ -156,6 +156,10 @@
 .legal-doc p + p{
   margin-top:8px;
 }
+.legal-other{
+  margin:0;
+  text-align:center;
+}
 /* The badge above the agree-again page */
 .legal-hero__badge{
   width:46px;

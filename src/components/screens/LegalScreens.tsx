@@ -3,7 +3,6 @@ import { ArrowLeft } from 'lucide-react';
 import { goBack, openDoc } from '../../store/evenlyStore';
 import {
   LEGAL_LAST_UPDATED,
-  OPERATOR,
   PRIVACY_VERSION,
   SUPPORT_EMAIL,
   TERMS_VERSION,
@@ -59,7 +58,8 @@ const TERMS: Section[] = [
       <p>
         Evenly is provided as it is and may have errors or be unavailable. As far as the law allows,
         we are not responsible for payments between people or money that is not paid back. The laws
-        of India apply. You can delete your account in Settings at any time.
+        of India apply. You can delete your account in Settings at any time. We will ask you to agree
+        again if these pages change in an important way.
       </p>
     ),
   },
@@ -148,15 +148,16 @@ export function LegalDocScreen({ doc }: { doc: 'privacy' | 'terms' }) {
         <section>
           <h2>Contact</h2>
           <p>
-            Evenly is run by {OPERATOR}. Write to{' '}
             <a className="legal-inline-link" href={`mailto:${SUPPORT_EMAIL}`}>
               {SUPPORT_EMAIL}
             </a>
-            . We will ask you to agree again if this page changes in an important way. See also our{' '}
-            <DocLink doc={isPrivacy ? 'terms' : 'privacy'} />.
           </p>
         </section>
       </div>
+
+      <p className="legal-other small">
+        <DocLink doc={isPrivacy ? 'terms' : 'privacy'} />
+      </p>
     </article>
   );
 }
