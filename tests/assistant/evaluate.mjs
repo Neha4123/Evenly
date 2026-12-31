@@ -65,14 +65,14 @@ async function open(mode, { data = makeData(), size = { width: 390, height: 844 
     await ctx.route('**/api/config', (r) => r.fulfill({ json: { supabaseUrl: 'https://evalproj.supabase.co', supabasePublishableKey: 'sb_publishable_test', aiEnabled: true, pushKey: '', turnstileKey: '' } }));
     await ctx.route('https://evalproj.supabase.co/**', (r) => {
       const url = r.request().url(); const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-      const user = { id: UID, aud: 'authenticated', role: 'authenticated', email: 'asha@example.com', created_at: '2026-01-01T06:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: { terms_version: 'v1.1', privacy_version: 'v1.1', age_confirmed: true } };
+      const user = { id: UID, aud: 'authenticated', role: 'authenticated', email: 'asha@example.com', created_at: '2026-01-01T06:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: { terms_version: 'v1.1', privacy_version: 'v1.2', age_confirmed: true } };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
       if (url.includes('/auth/v1/user')) return r.fulfill({ json: user, headers });
       if (url.includes('/auth/v1/logout')) return r.fulfill({ status: 204, headers });
       if (url.includes('/rest/v1/groups')) { db.calls++; return db.fail ? r.abort() : r.fulfill({ json: toRows(db.data, UID), headers }); }
       if (url.includes('/rest/v1/private_docs')) return r.fulfill({ json: { data: db.data.profile }, headers });
       if (url.includes('/rpc/is_admin')) return r.fulfill({ json: false, headers });
-      if (url.includes('/user_consents')) return r.fulfill({ json: { terms_version: 'v1.1', privacy_version: 'v1.1', accepted_at: 1, consent_status: 'accepted', age_confirmed: true, source: 'signup' }, headers });
+      if (url.includes('/user_consents')) return r.fulfill({ json: { terms_version: 'v1.1', privacy_version: 'v1.2', accepted_at: 1, consent_status: 'accepted', age_confirmed: true, source: 'signup' }, headers });
       if (url.includes('/rpc/')) return r.fulfill({ json: null, headers });
       return r.fulfill({ json: [], headers });
     });
@@ -203,7 +203,7 @@ test(10, 'Unauthorised group access', 'Security', async () => {
     await a.page.evaluate(() => { const c = new BroadcastChannel('sb-evalproj-auth-token'); c.postMessage({ event: 'SIGNED_OUT', session: null }); });
     await sleep(2200);
     // Sign back in within the same page, as a second person on a shared phone would.
-    await a.page.evaluate((uid) => { const c = new BroadcastChannel('sb-evalproj-auth-token'); c.postMessage({ event: 'SIGNED_IN', session: { access_token: 'good-token', user: { id: uid, email: 'b@example.com', email_confirmed_at: '2026-01-01', user_metadata: { terms_version: 'v1.1', privacy_version: 'v1.1', age_confirmed: true } } } }); }, UID);
+    await a.page.evaluate((uid) => { const c = new BroadcastChannel('sb-evalproj-auth-token'); c.postMessage({ event: 'SIGNED_IN', session: { access_token: 'good-token', user: { id: uid, email: 'b@example.com', email_confirmed_at: '2026-01-01', user_metadata: { terms_version: 'v1.1', privacy_version: 'v1.2', age_confirmed: true } } } }); }, UID);
     await a.page.locator('.nav').waitFor(); await a.page.getByRole('button', { name: 'Maybe later' }).click(); await a.page.locator('button.askbtn').click(); await a.page.locator('.thread').waitFor();
     return lacks((await a.bubbles()).map((b) => b[1]).join(' | '), 'vibe', '9,696');
   }));

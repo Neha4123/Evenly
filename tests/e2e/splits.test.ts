@@ -12,7 +12,7 @@ let browser: Browser, server: ChildProcess, a: User, b: User, c: User, A: Page, 
 const problems: string[] = [];
 
 async function person(u: User, name: string) {
-  sql(`insert into private_docs (user_id, doc_id, data) values ('${u.id}', 'profile', '{"name":"${name}","onboarded":true}') on conflict do nothing`);
+  sql(`insert into private_docs (user_id, doc_id, data) values ('${u.id}', 'profile', '{"name":"${name}","phone":"+919811122233","onboarded":true}') on conflict do nothing`);
   const p = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })).newPage();
   p.setDefaultTimeout(8000); p.on('pageerror', (e) => problems.push(e.message));
   await p.goto(`${SITE}/login`); await p.fill('#auth-email', u.email); await p.fill('#auth-pw', PASSWORD);

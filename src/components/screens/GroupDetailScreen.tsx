@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   effectiveIsAdmin,
   meOf,
@@ -14,6 +14,7 @@ import {
 import { fmtDate } from '../../utils/format';
 import { fmt, ledger, pairs } from '../../utils/ledger';
 import type { Settlement } from '../../types/evenly';
+import { AddPersonForm, InviteFriendsCard } from '../ui/InvitePeople';
 import { Counter, DotGrid } from '../ui/MotionBits';
 import {
   BalanceRow,
@@ -28,6 +29,7 @@ const settledAt = (s: Settlement) => s.confirmedAt || s.rejectedAt || s.at;
 export function GroupDetailScreen({ groupId }: { groupId: string }) {
   const { data, route, samplePreviewActive } = useStore();
   const group = data.groups.find((g) => g.id === groupId);
+  const [adding, setAdding] = useState(false);
 
   const stats = useMemo(() => {
     if (!group) return { net: 0, owedToMe: 0, iOwe: 0, hasLate: false, pairList: [] };
@@ -80,16 +82,36 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         <button type="button" className="link" onClick={() => navTo('groups')}>
           ← All groups
         </button>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={() => openMembersSheet(group.id)}
-        >
-          People ({group.members.length})
-        </button>
+        <div className="acts">
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => openMembersSheet(group.id)}
+          >
+            People ({group.members.length})
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            aria-label="Add a person"
+            aria-expanded={adding}
+            onClick={() => setAdding((v) => !v)}
+          >
+            + Add
+          </button>
+        </div>
       </div>
 
       <Title text={group.name} />
+
+      {adding ? (
+        <Card className="stack">
+          <SectionTitle>Add a person</SectionTitle>
+          <AddPersonForm group={group} onClose={() => setAdding(false)} />
+        </Card>
+      ) : (
+        <InviteFriendsCard group={group} />
+      )}
 
       {effectiveIsAdmin() && samplePreviewActive && data.profile.demo && sharedCount <= 1 ? (
         <div className="card sage as">
