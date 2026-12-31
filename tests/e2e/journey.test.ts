@@ -101,6 +101,18 @@ describe('Acceptance journey', () => {
     assert.equal(db(`select count(*)||' '||sum(amount) from expenses where group_id='${gid}'`), '1 120000', 'a double click saved it twice');
     assert.equal(db(`select string_agg(distinct amount::text, ',') from expense_shares where group_id='${gid}'`), '40000');
   });
+  step('E2E-14 B corrects the expense three times without reloading, with one Undo in between', async () => {
+    await open(B, `/groups/${gid}`);
+    const total = () => db(`select amount from expenses where group_id='${gid}'`);
+    const edit = async (amount: string) => {
+      await B.getByText('Dinner', { exact: false }).last().click(); await B.getByRole('button', { name: 'Edit this expense' }).click();
+      await B.getByLabel('Total amount in rupees').fill(amount); await B.locator('button.btn.wide').last().click();
+      await until(`the total ${amount}`, () => total() === `${amount}00`); await B.waitForTimeout(600);
+    };
+    await edit('1500'); await edit('1800');
+    await B.getByRole('button', { name: 'Undo' }).click(); await until('the undone total', () => total() === '150000'); await B.waitForTimeout(600);
+    await edit('1200'); assert.equal(await B.getByText('Someone else updated').count(), 0);
+  });
   step('E2E-05 A, B and C see 400; D sees nothing, also with the direct address', async () => {
     for (const p of [A, B, C]) { await open(p, `/groups/${gid}`); await p.getByText('₹400').first().waitFor(); }
     await shot(A, 'group-light');

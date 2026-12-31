@@ -56,7 +56,7 @@ describe('Server rules', () => {
   it('SRV-12 public settings hold no secret, and private files are not served', async () => {
     const c = await (await fetch(`${SITE}/api/config`)).text(); assert.ok(!/dummy-key|service_role|sb_secret/.test(c));
     for (const f of ['.env', 'server.ts', 'package.json', '.git/config', 'supabase/schema.sql', 'assets/aistudio/Paste_December_30__2026_-_11_24AM_669dca84']) {
-      const b = await (await fetch(`${SITE}/${f}`)).text(); assert.match(b, /^<!doctype html>/i, f); assert.ok(!/create table/i.test(b), f);
+      const b = await (await fetch(`${SITE}/${f}`)).text(); assert.match(b, /^(<!doctype html>|File not found\.$)/i, f); assert.ok(!/create table/i.test(b), f);
     }
   });
   it('SRV-13 consent: old version or no age confirmation is refused, the right one is saved', async (t) => {

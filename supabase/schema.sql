@@ -12,6 +12,8 @@
 --   5. Financial amounts are constrained to positive integer paise (1..1,000,000,000).
 --   6. Product analytics (scoreboard_totals) exclude admin accounts and flagged test/demo records.
 
+begin; -- all or nothing: if any line fails, none of this file is kept
+
 create extension if not exists pgcrypto;
 
 -- ---------------------------------------------------------------------------
@@ -1446,3 +1448,5 @@ grant execute on function public.new_invite(text, boolean, boolean, integer) to 
 grant execute on function public.leave_group(text) to authenticated;
 grant execute on function public.scoreboard_totals() to authenticated;
 grant execute on function public.erase_me() to authenticated;
+
+commit;

@@ -3,6 +3,8 @@
 -- Safe to run multiple times (idempotent). Does NOT alter existing groups, expenses, or settlements.
 -- Initial versions: Terms of Use = v1.0, Privacy Policy = v1.0 (30 December 2026).
 
+begin; -- all or nothing: if any line fails, none of this file is kept
+
 create extension if not exists pgcrypto;
 
 -- 1. Version-aware consent table (append-only legal audit record per user & policy version)
@@ -273,3 +275,5 @@ $$;
 
 revoke all on function public.erase_me() from public, anon;
 grant execute on function public.erase_me() to authenticated;
+
+commit;

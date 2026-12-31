@@ -299,6 +299,8 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
 │   ├── security_hardening.sql         # Checks on every change; safe to repeat
 │   ├── bill_amount_rules.sql          # Bill amount rule; safe to repeat
+│   ├── database_integrity.sql         # Money log, totals, locking, repeats, speed; safe to repeat
+│   ├── database_integrity_undo.sql    # Takes database_integrity.sql away again
 │   ├── testing_mode.sql               # Marks pilot records as simulated; safe to repeat
 │   ├── live_updates.sql               # Tells open apps that something changed; safe to repeat
 │   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
@@ -356,8 +358,10 @@ VITE_TURNSTILE_KEY=""
 
 ### 3. Apply database schema (when using Supabase)
 
-- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql` and `bill_amount_rules.sql` from `supabase/` in the Supabase SQL Editor, in this order.
-- **Existing database:** Run `upgrade_existing.sql`, then the same five files after it. `security_hardening.sql` comes after the others, and `bill_amount_rules.sql` always comes last.
+- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql`, `bill_amount_rules.sql` and `database_integrity.sql` from `supabase/` in the Supabase SQL Editor, in this order.
+- **Existing database:** Run `upgrade_existing.sql`, then the same six files after it. The last three always run in this order: `security_hardening.sql`, `bill_amount_rules.sql`, `database_integrity.sql`. Run those three again after any file before them.
+- **Health check:** `select * from app.health_check();` in the SQL Editor compares all balances with the records. Every row should say 0.
+- **Database tests:** `bash tests/security/stack.sh up existing` (or `fresh`), then `npm run test:database`. Findings and results: [EVENLY_DATABASE_AUDIT.md](EVENLY_DATABASE_AUDIT.md).
 - **Testing mode:** Run `testing_mode.sql` after all of the above. It gives expenses and settlements a `simulated` mark that the app cannot change. `TEST_MODE` in `src/utils/testing.ts` removes every payment link and UPI ID from the app.
 - **Live notifications:** Run `live_updates.sql` last, before deploying the matching app version. Without it the app still checks every 30 seconds. Browser test: `LIVE=1 bash tests/security/stack.sh up existing`, `npm run build`, then `npx tsx --test tests/e2e/live.test.ts`.
 - **Bill amounts:** A bill must be more than ₹1 with at most two decimals, and there is no business maximum. The rule is in `src/utils/bill.ts` (form and server) and `supabase/bill_amount_rules.sql` (database). Run the SQL file before deploying the matching app version, otherwise bills above ₹1 crore are refused by the old database limit.

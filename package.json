@@ -14,6 +14,7 @@
     "test:assistant": "vite build && tsx tests/assistant/evaluate.mjs",
     "test:stack": "bash tests/security/stack.sh",
     "test:security": "tsx --test tests/security/*.test.ts",
+    "test:database": "tsx --test --test-concurrency=1 tests/database/integrity.test.ts tests/database/concurrency.test.ts tests/database/recovery.test.ts tests/database/performance.test.ts",
     "test:e2e": "tsx --test tests/e2e/*.test.ts"
   },
   "dependencies": {
