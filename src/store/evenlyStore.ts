@@ -61,7 +61,9 @@ import {
   setPref,
   todayIso,
   uid,
+  waPhone,
 } from '../utils/format';
+import { INVITED_KEY, noteJustMade } from '../utils/invited';
 import {
   canUseSamplePreview,
   canViewAdminFeatures,
@@ -100,6 +102,7 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   getResendRemainingSec,
   normalizeOptionalPhone,
+  requirePhone,
   OTP_RESEND_COOLDOWN_SEC,
   validateOtpCode,
   validateWhatsAppConsentUpdate,
@@ -1190,16 +1193,22 @@ export function answerNotifyQuestion() {
   void syncProfileToSupabase();
 }
 
+/** When the signed-in account was made, as the sign-in service reports it. */
+let signUp: { id: string; at: number } | null = null;
+
 async function hydrateSupabaseUser(
   user: {
     id: string;
     email?: string | null;
     email_confirmed_at?: string | null;
     is_anonymous?: boolean;
+    created_at?: string;
   },
   opts: { initialBoot?: boolean; markReadyOnComplete?: boolean } = {}
 ) {
   if (!supabase) return;
+  const madeAt = Date.parse(user.created_at || '');
+  if (madeAt) signUp = { id: user.id, at: madeAt };
   const emailConfirmed = Boolean(user.email_confirmed_at);
   const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
   state = {
@@ -1240,6 +1249,8 @@ async function hydrateSupabaseUser(
     if (profileRes.data?.data && typeof profileRes.data.data === 'object') {
       nextData.profile = { ...nextData.profile, ...(profileRes.data.data as Partial<DataState['profile']>) };
     }
+
+    if (signUp?.id === user.id) nextData.profile.createdAt = signUp.at;
 
     lastSyncedGroups = {};
     if (Array.isArray(groupsRes.data)) {
@@ -1872,11 +1883,8 @@ export async function signUpWithEmail(
   if (!consentCheck.ok) return { error: consentCheck.error };
   if (!cleanName) return { error: 'Enter your full name to continue.' };
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
-  const phoneCheck = normalizeOptionalPhone(phoneRaw);
+  const phoneCheck = requirePhone(phoneRaw);
   if (phoneCheck.error) return { error: phoneCheck.error };
-  if (whatsappConsent && !phoneCheck.e164) {
-    return { error: 'Enter a valid phone number if you want WhatsApp updates, or leave the box unchecked.' };
-  }
   if (!password || password.length < 8) return { error: 'Use a password of at least 8 characters.' };
   if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
@@ -2075,6 +2083,7 @@ async function endSession() {
   if (done?.error) await supabase?.auth.signOut({ scope: 'local' }).catch(() => {});
   // The next person on this device must not see the last one's phone number and choices.
   localStorage.removeItem(NOTIF_PREFS_KEY);
+  localStorage.removeItem(INVITED_KEY);
   state = { ...state, notificationPrefs: loadLocalNotifPrefs() };
 }
 
@@ -2157,7 +2166,8 @@ export async function requestToJoinGroup(rawCode: string, note = ''): Promise<st
   }
 }
 
-export async function answerJoinRequest(reqId: string, accept: boolean): Promise<string> {
+/** memberId: the person already added by name who is now joining, so they are not listed twice. */
+export async function answerJoinRequest(reqId: string, accept: boolean, memberId = ''): Promise<string> {
   const req = state.requests.find((r) => r.id === reqId);
   if (!req) return 'Join request not found.';
 
@@ -2166,6 +2176,7 @@ export async function answerJoinRequest(reqId: string, accept: boolean): Promise
       const { error } = await supabase.rpc('answer_request', {
         p_req_id: reqId,
         p_accept: accept,
+        ...(accept && memberId ? { p_member_id: memberId } : {}),
       });
       if (error) {
         const msg = 'Could not review that join request right now.';
@@ -2396,7 +2407,7 @@ export function closeSheet() {
   emit(true);
 }
 
-export function openMoreSub(sub: 'plus' | 'settings' | 'calc' | 'analytics') {
+export function openMoreSub(sub: 'plus' | 'settings' | 'guide' | 'calc' | 'analytics') {
   if (sub === 'analytics' && !effectiveIsAdmin()) {
     setFlash('Product analytics is restricted to authorized administrators.');
     return;
@@ -3315,7 +3326,8 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
     id: uid(),
     name: cleanName,
     me: 'me',
-    code: genCode(),
+    // The server gives the real code. Until then there is none, so that nobody shares one that will not work.
+    code: supabase && state.userId ? '' : genCode(),
     invite: true,
     inviteUntil: now + 30 * DAY,
     owner: state.userId || 'me',
@@ -3375,6 +3387,7 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
       });
   }
 
+  if (members.length > 1) noteJustMade(g.id);
   setFlash(`Created “${g.name}”.`);
   openGroup(g.id);
   return g;
@@ -3403,9 +3416,11 @@ export function setGroupPicture(groupId: string, k: number) {
   );
 }
 
-export function addMember(groupId: string, name: string, phone = '', upi = ''): string {
+export function addMember(groupId: string, name: string, phone: string, upi = ''): string {
   const cleanName = sanitizeText(name, 80);
   if (!cleanName) return 'Enter your friend’s name.';
+  const phoneCheck = requirePhone(phone, 'their');
+  if (phoneCheck.error) return phoneCheck.error;
   const cleanUpi = sanitizeText(upi, 80);
   const err = checkUpi(cleanUpi);
   if (err) return err;
@@ -3415,6 +3430,8 @@ export function addMember(groupId: string, name: string, phone = '', upi = ''): 
   if (gCheck.members.some((m) => !m.inactive && m.name.trim().toLowerCase() === cleanName.toLowerCase())) {
     return `${cleanName} is already in this group. Add a last initial to tell them apart.`;
   }
+  const sameNumber = gCheck.members.find((m) => !m.inactive && waPhone(m.phone) === waPhone(phoneCheck.e164));
+  if (sameNumber) return `${sameNumber.name} is already in this group with that number.`;
 
   updateData(
     (d) => {
@@ -3426,7 +3443,7 @@ export function addMember(groupId: string, name: string, phone = '', upi = ''): 
       g.members.push({
         id: uid(),
         name: cleanName,
-        phone: sanitizeText(phone, 24),
+        phone: phoneCheck.e164,
         upi: cleanUpi,
         avatar: { k: k % AVATARS.count },
       });
@@ -3444,6 +3461,11 @@ export function updateMember(groupId: string, memberId: string, patch: Partial<M
   }
   if (patch.name !== undefined && !sanitizeText(patch.name, 80)) {
     return 'Name cannot be empty.';
+  }
+  if (patch.phone !== undefined) {
+    const check = requirePhone(patch.phone, 'their');
+    if (check.error) return check.error;
+    patch = { ...patch, phone: check.e164 };
   }
   updateData(
     (d) => {
@@ -4204,10 +4226,20 @@ export async function sendChatQuestion(question: string) {
   if (state.route.chat !== history) return;
   const groups = state.data.groups;
   const stale = fresh ? '' : '\n\nI could not check for newer changes just now.';
-  const local = answerLocally(q, groups, meOf, chatTopic);
+  if (supabase && state.userId && signUp?.id !== state.userId) {
+    const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    const at = Date.parse(data.user?.created_at || '');
+    if (data.user && at) signUp = { id: data.user.id, at };
+    if (state.route.chat !== history) return;
+  }
+  const local = answerLocally(q, groups, meOf, chatTopic, Date.now(), {
+    name: state.data.profile.name,
+    email: state.userEmail,
+    joinedAt: state.userId ? signUp?.id === state.userId ? signUp.at : null : state.data.profile.createdAt,
+  });
   const focus = focusGroup(q, groups, chatTopic);
   chatTopic = local.topic || (focus && chatTopic ? { ...chatTopic, groupId: focus.id } : chatTopic);
-  const exact = local.sure ? local.text : `I can’t work that one out exactly, but here is where you stand.\n${local.text}`;
+  const exact = local.sure || local.cannot ? local.text : `I can’t work that one out exactly, but here is where you stand.\n${local.text}`;
   if (local.sure || !state.aiAvailable) {
     reply(exact + stale);
     return;
@@ -4223,7 +4255,8 @@ export async function sendChatQuestion(question: string) {
   } catch (err) {
     noteAiFailure(err);
     countUsage('ai_failed');
-    reply(`${aiProblemNote(err)}\n${local.text}${stale}`);
+    const wrong = (err as { code?: string })?.code === 'mismatch';
+    reply(local.cannot && wrong ? local.text : `${aiProblemNote(err)}\n${local.text}${stale}`);
   }
 }
 

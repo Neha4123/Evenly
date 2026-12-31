@@ -23,7 +23,7 @@ import {
 describe('Legal consent, versioning & account deletion helpers', () => {
   it('uses exact approved copy, versions, age eligibility, and support contact', () => {
     assert.equal(TERMS_VERSION, 'v1.1');
-    assert.equal(PRIVACY_VERSION, 'v1.1');
+    assert.equal(PRIVACY_VERSION, 'v1.2');
     assert.equal(LEGAL_LAST_UPDATED, '31 December 2026');
     assert.equal(MIN_ELIGIBLE_AGE, 18);
     assert.equal(SUPPORT_EMAIL, 'neha.r.connect@gmail.com');
@@ -72,7 +72,7 @@ describe('Legal consent, versioning & account deletion helpers', () => {
     assert.equal(success.ok, true);
     if (success.ok) {
       assert.equal(success.payload.termsVersion, 'v1.1');
-      assert.equal(success.payload.privacyVersion, 'v1.1');
+      assert.equal(success.payload.privacyVersion, 'v1.2');
       assert.equal(success.payload.ageConfirmed, true);
       assert.equal(success.payload.consentStatus, 'accepted');
       assert.equal(success.payload.source, 'signup');
@@ -105,10 +105,10 @@ describe('Legal consent, versioning & account deletion helpers', () => {
   });
 
   it('parses metadata/profile agreements strictly without fabricating missing fields', () => {
-    assert.equal(parseMetadataConsent({ terms_version: 'v1.1', privacy_version: 'v1.1' }), null);
+    assert.equal(parseMetadataConsent({ terms_version: 'v1.1', privacy_version: 'v1.2' }), null);
     const parsedMeta = parseMetadataConsent({
       terms_version: 'v1.1',
-      privacy_version: 'v1.1',
+      privacy_version: 'v1.2',
       age_confirmed: true,
       consent_source: 'signup',
     });
@@ -125,7 +125,7 @@ describe('Legal consent, versioning & account deletion helpers', () => {
     const currentProfile = parseProfileAgreement({
       version: '2026-12-31',
       termsVersion: 'v1.1',
-      privacyVersion: 'v1.1',
+      privacyVersion: 'v1.2',
       at: 200,
     });
     assert.equal(getConsentGateReason(currentProfile), 'none');
@@ -144,17 +144,17 @@ describe('Legal consent, versioning & account deletion helpers', () => {
     assert.equal(shouldSkipDuplicateConsentWrite({ inFlight: false, existing: null }), false);
 
     assert.equal(
-      validateConsentRpcArgs({ termsVersion: 'v1.1', privacyVersion: 'v1.1', ageConfirmed: false }).ok,
+      validateConsentRpcArgs({ termsVersion: 'v1.1', privacyVersion: 'v1.2', ageConfirmed: false }).ok,
       false
     );
     assert.equal(
-      validateConsentRpcArgs({ termsVersion: 'v0.9', privacyVersion: 'v1.1', ageConfirmed: true }).ok,
+      validateConsentRpcArgs({ termsVersion: 'v0.9', privacyVersion: 'v1.2', ageConfirmed: true }).ok,
       false
     );
     assert.equal(
       validateConsentRpcArgs({
         termsVersion: 'v1.1',
-        privacyVersion: 'v1.1',
+        privacyVersion: 'v1.2',
         ageConfirmed: true,
         source: 'oauth',
       }).ok,

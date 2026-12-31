@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  addMember,
   closeSheet,
   deleteGroup,
   leaveGroup,
@@ -14,10 +13,11 @@ import {
   updateMember,
   useStore,
 } from '../../store/evenlyStore';
-import { formatCode, fmtDate, waShareUrl } from '../../utils/format';
+import { formatCode, fmtDate, inviteText, waShareUrl } from '../../utils/format';
 import { TEST_MODE } from '../../utils/testing';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { countUsage } from '../../lib/usage';
+import { AddPersonForm, WhatsAppInviteLink } from '../ui/InvitePeople';
 import { Card, CopyButton, FieldError, GroupPicture, SectionTitle, Title } from '../ui/Shared';
 
 export function MembersScreen({ groupId }: { groupId: string }) {
@@ -25,10 +25,6 @@ export function MembersScreen({ groupId }: { groupId: string }) {
   const group = data.groups.find((g) => g.id === groupId);
   const [pickPicture, setPickPicture] = useState(false);
   const [groupName, setGroupName] = useState(group?.name || '');
-  const [newName, setNewName] = useState('');
-  const [newPhone, setNewPhone] = useState('');
-  const [newUpi, setNewUpi] = useState('');
-  const [addErr, setAddErr] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editUpi, setEditUpi] = useState('');
@@ -49,7 +45,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
   const waInviteHref =
     group.code && inviteLink
       ? waShareUrl(
-          `Join our Evenly group “${group.name}” with invite code ${formatCode(group.code)}: ${inviteLink}`
+          inviteText({ sender: data.profile.name, group: group.name, code: group.code, origin: window.location.origin })
         )
       : '';
 
@@ -146,6 +142,12 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                   ) : null}
                 </div>
 
+                {!m.uid && !m.inactive && !isEditing ? (
+                  <div className="acts">
+                    <WhatsAppInviteLink group={group} member={m} label="Invite on WhatsApp" />
+                  </div>
+                ) : null}
+
                 {isEditing ? (
                   <div className="panel stack" style={{ gap: 10 }}>
                     {m.uid ? (
@@ -167,7 +169,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                         </div>
                       )}
                       <div className="field">
-                        <label>WhatsApp</label>
+                        <label>WhatsApp number</label>
                         <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="98765 43210" />
                       </div>
                     </div>
@@ -222,41 +224,8 @@ export function MembersScreen({ groupId }: { groupId: string }) {
       </Card>
 
       <Card className="stack">
-        <SectionTitle>Add someone</SectionTitle>
-        <div className="field">
-          <label htmlFor="m-name">Name</label>
-          <input id="m-name" type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Friend’s name" />
-        </div>
-        <div className="pairs">
-          <div className="field">
-            <label htmlFor="m-phone">WhatsApp (optional)</label>
-            <input id="m-phone" type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="98765 43210" />
-          </div>
-          {TEST_MODE ? null : (
-            <div className="field">
-              <label htmlFor="m-upi">UPI ID (optional)</label>
-              <input id="m-upi" type="text" value={newUpi} onChange={(e) => setNewUpi(e.target.value)} placeholder="name@bank" />
-            </div>
-          )}
-        </div>
-        <FieldError message={addErr} />
-        <button
-          type="button"
-          className="btn wide"
-          disabled={!newName.trim()}
-          onClick={() => {
-            const err = addMember(group.id, newName, newPhone, newUpi);
-            if (err) setAddErr(err);
-            else {
-              setNewName('');
-              setNewPhone('');
-              setNewUpi('');
-              setAddErr('');
-            }
-          }}
-        >
-          Add to {group.name}
-        </button>
+        <SectionTitle>Add a person</SectionTitle>
+        <AddPersonForm group={group} />
       </Card>
 
       <Card className="stack">

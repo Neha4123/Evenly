@@ -57,6 +57,17 @@ export function normalizeOptionalPhone(
   return { e164: `+${digits}`, error: '' };
 }
 
+/** Everyone in Evenly has a number. Indian mobile numbers start with 6, 7, 8 or 9. */
+export function requirePhone(raw: string | null | undefined, whose = 'your'): { e164: string; error: string } {
+  const res = normalizeOptionalPhone(raw);
+  if (res.error) return res;
+  if (!res.e164) return { e164: '', error: `Enter ${whose} WhatsApp number to continue.` };
+  if (res.e164.startsWith('+91') && !/^\+91[6-9]\d{9}$/.test(res.e164)) {
+    return { e164: '', error: 'Enter a valid 10-digit Indian mobile number, or start with + and the country code.' };
+  }
+  return res;
+}
+
 export function sanitizeOtpDigit(raw: string): string {
   return String(raw || '').replace(/\D/g, '').slice(-1);
 }

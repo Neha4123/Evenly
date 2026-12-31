@@ -409,3 +409,52 @@
 
 /* Newest answer and the question box stay above the floating menu bar */
 .threadend{height:0;margin-top:-14px;scroll-margin-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+
+/* Signed-out home page */
+.landing{display:grid;gap:26px;padding-bottom:8px}
+.landing-intro{display:grid;gap:14px;align-content:start}
+.landing-cta{display:grid;gap:10px}
+.landing-shot{margin:0;padding:10px;border-radius:32px;background:var(--tint);min-width:0}
+.landing-shot__in{display:grid;gap:12px;padding:16px 14px 14px;border-radius:24px;background:var(--bg);box-shadow:var(--shadow)}
+.landing-shot__head{padding:0 4px;font-family:var(--display);font-size:19px}
+.landing-shot__head strong{font-weight:800}
+.landing-shot .hero .fig{font-size:46px}
+.landing-shot .week{max-width:none}
+.wrap:has(.landing){padding-bottom:32px}
+.landing-steps{list-style:none;margin:0;padding:0}
+.landing-steps li{display:grid;grid-template-columns:32px 1fr;gap:12px;align-items:center;font-weight:600}
+.landing-steps li:before{counter-increment:how;content:counter(how);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);font-family:var(--display);font-weight:800}
+@media (min-width:960px){
+  #app:has(.landing){max-width:none}
+  .landing{grid-template-columns:minmax(0,1.1fr) minmax(0,400px);grid-template-rows:auto 1fr;column-gap:64px;row-gap:30px;align-items:start;padding-top:28px}
+  .landing-shot{grid-column:2;grid-row:1/span 2}
+  .landing-intro .title{font-size:46px;line-height:1.08}
+  .landing-intro .landing-sub{font-size:18px;max-width:46ch}
+  .landing-cta{grid-template-columns:1fr 1fr}
+  .landing .legal-footer__links{justify-content:flex-start}
+}
+
+/* On a laptop every screen under the top bar is as wide as the bar, so their edges line up */
+@media (min-width:960px){
+  .top~#app{max-width:none}
+  .bub{max-width:min(88%,62ch)}
+  /* Home: the tiles beside the total end where it ends, and the suggestion leaves no gap next to it */
+  .bento{grid-template-rows:auto 1fr}
+  .bento>.span2:has(.pluscard){align-self:stretch;display:grid}
+  .bento>.suggest{grid-column:1/-1}
+}
+/* A field without a partner takes the whole row */
+.pairs>:only-child{grid-column:1/-1}
+/* The scroll marker after the question box adds no space under it */
+.askrow:has(+.threadend){margin-bottom:-14px}
+/* The ring is drawn outside the picture, so keep it inside the card */
+.av.xl{margin:5px}
+/* A link beside a heading does not push the content below further down */
+.head.sec>.link{margin:-7px 0}
+.link{text-align:left}
+.legal-footer .legal-inline-link{text-decoration:none}
+/* No loose dots when the links wrap on a phone */
+@media (max-width:460px){
+  .legal-footer__links{gap:2px 18px}
+  .legal-footer__links>span{display:none}
+}

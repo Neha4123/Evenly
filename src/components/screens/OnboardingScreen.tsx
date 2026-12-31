@@ -32,11 +32,13 @@ import {
   getResendRemainingSec,
   OTP_LENGTH,
   OTP_RESEND_COOLDOWN_SEC,
+  requirePhone,
   sanitizeOtpDigit,
   WHATSAPP_CONSENT_LABEL,
 } from '../../utils/onboarding';
 import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from '../ui/Avatar';
+import { LandingPreview } from '../ui/LandingPreview';
 import { AuroraBg, Magnet } from '../ui/MotionBits';
 import { Turnstile, type TurnstileStatus } from '../ui/Turnstile';
 import {
@@ -89,6 +91,7 @@ export function OnboardingScreen() {
   const [busy, setBusy] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
+  const [halfTyped, setHalfTyped] = useState('');
 
   // Auth form fields (restored from in-memory draft when returning from Terms/Privacy)
   const [email, setEmail] = useState(initialDraft.email);
@@ -499,14 +502,15 @@ export function OnboardingScreen() {
 
               {isSignUp ? (
                 <div className="field">
-                  <label htmlFor="auth-phone">Phone number (optional)</label>
+                  <label htmlFor="auth-phone">WhatsApp number</label>
                   <input
                     id="auth-phone"
                     type="tel"
                     autoComplete="tel"
                     value={signupPhone}
                     onChange={(e) => setSignupPhoneTracked(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    placeholder="98765 43210"
+                    required
                   />
                 </div>
               ) : null}
@@ -648,70 +652,59 @@ export function OnboardingScreen() {
         </div>
       </div>
 
-      <div className="steps" aria-label={`Step ${effectiveStep + 1} of 3`}>
-        {[0, 1, 2].map((s) => (
-          <i key={s} className={s <= effectiveStep ? 'on' : ''} />
-        ))}
-      </div>
+      {effectiveStep > 0 ? (
+        <div className="steps" aria-label={`Step ${effectiveStep + 1} of 3`}>
+          {[0, 1, 2].map((s) => (
+            <i key={s} className={s <= effectiveStep ? 'on' : ''} />
+          ))}
+        </div>
+      ) : null}
 
       {effectiveStep === 0 ? (
-        <div className="stack">
-          <Title text="Settle shared bills in 7 days — without chasing friends." />
-          <p className="muted" style={{ marginTop: -4 }}>
-            Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
-            and travel groups.
-          </p>
-          <InviteNotice code={route.joinCode} />
-          <Card className="how">
-            <div>
-              <span>
-                <strong>Create or join a group</strong> — Invite friends with an 8-character code or
-                WhatsApp link.
-              </span>
+        <div className="landing">
+          <section className="landing-intro">
+            <Title text="Settle shared bills in 7&nbsp;days — without chasing friends." />
+            <p className="muted landing-sub">
+              Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
+              and travel groups.
+            </p>
+            <InviteNotice code={route.joinCode} />
+            <div className="landing-cta">
+              <Magnet>
+                <button
+                  type="button"
+                  className="btn wide"
+                  onClick={() => {
+                    if (isSupabaseConfigured && !userId) {
+                      openAuthMode('signup');
+                    } else {
+                      setRoute({ step: 1 });
+                    }
+                  }}
+                >
+                  Get started
+                </button>
+              </Magnet>
+              <button
+                type="button"
+                className="btn ghost wide"
+                onClick={() => {
+                  openAuthMode('in');
+                }}
+              >
+                I already have an account
+              </button>
             </div>
-            <div>
-              <span>
-                <strong>Split any bill your way</strong> — Equal, exact amount, %, shares, or
-                itemised splits.
-              </span>
-            </div>
-            <div>
-              <span>
-                <strong>Track your 7-day window</strong> — Clear settlement progress without awkward
-                follow-ups.
-              </span>
-            </div>
-            <div>
-              <span>
-                <strong>Settle together</strong> — One friend marks it paid and the other confirms it.
-              </span>
-            </div>
-          </Card>
-          <Magnet>
-            <button
-              type="button"
-              className="btn wide"
-              onClick={() => {
-                if (isSupabaseConfigured && !userId) {
-                  openAuthMode('signup');
-                } else {
-                  setRoute({ step: 1 });
-                }
-              }}
-            >
-              Get started
-            </button>
-          </Magnet>
-          <button
-            type="button"
-            className="btn ghost wide"
-            onClick={() => {
-              openAuthMode('in');
-            }}
-          >
-            I already have an account
-          </button>
-          <DocLinks onOpen={(d) => openDoc(d)} />
+          </section>
+          <LandingPreview />
+          <section className="stack">
+            <ol className="how landing-steps" aria-label="How Evenly works">
+              <li>Create a group and invite friends.</li>
+              <li>Add bills and split them your way.</li>
+              <li>Mark it paid. Your friend confirms.</li>
+            </ol>
+            <DocLinks onOpen={(d) => openDoc(d)} />
+          </section>
         </div>
       ) : effectiveStep === 1 ? (
         <Card className="stack">
@@ -737,7 +730,7 @@ export function OnboardingScreen() {
             />
           </div>
           <div className="field">
-            <label htmlFor="ob-phone">WhatsApp number (optional)</label>
+            <label htmlFor="ob-phone">WhatsApp number</label>
             <input
               id="ob-phone"
               type="tel"
@@ -774,6 +767,12 @@ export function OnboardingScreen() {
                 setErr('Enter your name to continue.');
                 return;
               }
+              const phoneCheck = requirePhone(phone);
+              if (phoneCheck.error) {
+                setErr(phoneCheck.error);
+                document.getElementById('ob-phone')?.focus();
+                return;
+              }
               if (!privacy || !terms) {
                 setErr(CONSENT_REQUIRED_ERROR);
                 document.getElementById('ob-legal-consent')?.focus();
@@ -781,7 +780,7 @@ export function OnboardingScreen() {
               }
               const upiErr = updateProfile({
                 name: name.trim(),
-                phone: phone.trim(),
+                phone: phoneCheck.e164,
                 upi: upi.trim(),
                 avatar: { k: avatarK },
                 agreed: {
@@ -821,11 +820,16 @@ export function OnboardingScreen() {
               onChange={(e) => setGroupName(e.target.value)}
             />
           </div>
-          <FriendsInput friends={friends} onChange={setFriends} />
+          <FriendsInput friends={friends} onChange={setFriends} onHalfTyped={setHalfTyped} />
+          <FieldError message={err} />
           <button
             type="button"
             className="btn wide"
             onClick={() => {
+              if (groupName.trim() && halfTyped) {
+                setErr(halfTyped);
+                return;
+              }
               updateProfile({ onboarded: true });
               if (groupName.trim()) {
                 createGroup(groupName, friends);

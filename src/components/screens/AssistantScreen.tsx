@@ -14,6 +14,7 @@ import {
 import type { ToneKey } from '../../types/evenly';
 import { SPARK_PATH, TONES } from '../../utils/constants';
 import { waPhone, waUrl } from '../../utils/format';
+import { requirePhone } from '../../utils/onboarding';
 import { amountToAsk, pickRemindTarget, remindTargets } from '../../utils/assistant';
 import { fmt } from '../../utils/ledger';
 import { RubberSegment, ShimmerBlock, TextType } from '../ui/MotionBits';
@@ -130,7 +131,7 @@ export function AssistantScreen() {
             <input
               type="text"
               value={route.chatInput}
-              placeholder="Ask about your groups…"
+              placeholder="Ask about Evenly…"
               aria-label="Ask the assistant"
               onChange={(e) => setRoute({ chatInput: e.target.value })}
             />
@@ -285,7 +286,7 @@ export function AssistantScreen() {
                         <button
                           type="button"
                           className="btn ghost sm"
-                          disabled={!waPhone(phoneInput)}
+                          disabled={Boolean(requirePhone(phoneInput).error)}
                           onClick={() => {
                             updateMember(activeTarget.g.id, targetMember.id, { phone: phoneInput });
                             setPhoneInput('');

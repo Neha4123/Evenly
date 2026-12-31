@@ -3,11 +3,14 @@ import { AlertsScreen } from './components/screens/AlertsScreen';
 import { AnalyticsScreen } from './components/screens/AnalyticsScreen';
 import { AssistantScreen } from './components/screens/AssistantScreen';
 import { CalculatorScreen } from './components/screens/CalculatorScreen';
+import { PhoneGateScreen } from './components/screens/PhoneGateScreen';
+import { requirePhone } from './utils/onboarding';
 import { ConsentGateScreen } from './components/screens/ConsentGateScreen';
 import { ExpenseDetailScreen } from './components/screens/ExpenseDetailScreen';
 import { ExpenseFormScreen } from './components/screens/ExpenseFormScreen';
 import { GroupDetailScreen } from './components/screens/GroupDetailScreen';
 import { GroupsScreen } from './components/screens/GroupsScreen';
+import { GuideScreen } from './components/screens/GuideScreen';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { LegalDocScreen } from './components/screens/LegalScreens';
 import { MembersScreen } from './components/screens/MembersScreen';
@@ -132,6 +135,18 @@ function EvenlyShell() {
   const needsConsentGate =
     isSupabaseConfigured && Boolean(userId) && consentCheckDone && consentGateReason !== 'none';
 
+  const needsPhone =
+    isSupabaseConfigured &&
+    Boolean(userId) &&
+    !needsConsentGate &&
+    consentCheckDone &&
+    data.profile.onboarded &&
+    !route.authMode &&
+    !samplePreviewActive &&
+    syncState !== 'error' &&
+    syncState !== 'offline' &&
+    Boolean(requirePhone(data.profile.phone).error);
+
   let body: React.ReactNode;
   if (route.doc) {
     body = <LegalDocScreen doc={route.doc} />;
@@ -139,6 +154,8 @@ function EvenlyShell() {
     body = <OnboardingScreen />;
   } else if (needsConsentGate) {
     body = <ConsentGateScreen />;
+  } else if (needsPhone) {
+    body = <PhoneGateScreen />;
   } else if (route.sheet === 'expense') {
     body = <ExpenseFormScreen />;
   } else if (route.sheet === 'detail' && route.groupId && route.expenseId) {
@@ -156,6 +173,7 @@ function EvenlyShell() {
   } else if (route.tab === 'more') {
     if (route.more === 'plus') body = <PlusScreen />;
     else if (route.more === 'settings') body = <SettingsScreen />;
+    else if (route.more === 'guide') body = <GuideScreen />;
     else if (route.more === 'calc') body = <CalculatorScreen />;
     else if (route.more === 'analytics') {
       body = effectiveIsAdmin() ? <AnalyticsScreen /> : <ProfileScreen />;
@@ -169,6 +187,7 @@ function EvenlyShell() {
     (!isSupabaseConfigured || authChecked) &&
     !needsSignIn &&
     !needsConsentGate &&
+    !needsPhone &&
     data.profile.onboarded &&
     !route.authMode &&
     !inSheet;

@@ -26,6 +26,7 @@ import {
   waPhone,
 } from '../../utils/format';
 import { calc, DAY, dueWhen, fmt, live, lots, remainingToPay, toPaise } from '../../utils/ledger';
+import { requirePhone } from '../../utils/onboarding';
 import { PAID_ASK } from '../../utils/testing';
 import { Avatar } from './Avatar';
 import { askDevicePermission, devicePermission, playChime } from '../../lib/notify';
@@ -798,8 +799,11 @@ export function DeviceNotifications({ prefs }: { prefs: Record<string, boolean> 
   }[permission];
   return (
     <div className="stack">
-      <div className="prefs">
+      <div className="prefs" style={{ marginTop: 0 }}>
         <div className="pref" data-on={sound ? 'true' : undefined}>
+          <div className="pref-icon">
+            <Icon d="M4 9v6h4l5 4V5L8 9zm11.5-.6v7.2a4 4 0 0 0 0-7.2zm0-4.1v2.1a6 6 0 0 1 0 11.2v2.1a8 8 0 0 0 0-15.4z" size={20} />
+          </div>
           <label className="pref-words" htmlFor="pref-sound">
             <b>Notification sound</b>
             <span className="small muted">A short, soft sound when something new arrives</span>
@@ -807,6 +811,9 @@ export function DeviceNotifications({ prefs }: { prefs: Record<string, boolean> 
           <SquishSwitch id="pref-sound" checked={sound} ariaLabel="Notification sound" onChange={(on) => togglePref('sound', on)} />
         </div>
         <div className="pref" data-on={device ? 'true' : undefined}>
+          <div className="pref-icon">
+            <Icon d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h10V5zm5 13.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z" size={20} />
+          </div>
           <label className="pref-words" htmlFor="pref-device">
             <b>Device notifications</b>
             <span className="small muted">{words}</span>
@@ -838,34 +845,76 @@ export function DeviceNotifications({ prefs }: { prefs: Record<string, boolean> 
   );
 }
 
+/** People added by name who have no account yet: one of them may be the person asking to join. */
+function JoinRequestCard({
+  r,
+  group,
+  onAccept,
+  onDecline,
+}: {
+  r: JoinRequest;
+  group?: Group;
+  onAccept: (r: JoinRequest, memberId: string) => void;
+  onDecline: (r: JoinRequest) => void;
+}) {
+  const waiting = (group?.members || []).filter((m) => !m.uid && !m.inactive);
+  const first = (n: string) => n.trim().toLowerCase().split(/\s+/)[0];
+  const same = waiting.filter((m) => m.name.trim().toLowerCase() === r.name.trim().toLowerCase());
+  const close = same.length ? same : waiting.filter((m) => first(m.name) === first(r.name));
+  const [picked, setPicked] = useState<string | null>(null);
+  const wanted = picked ?? (close.length === 1 ? close[0].id : '');
+  const memberId = waiting.some((m) => m.id === wanted) ? wanted : '';
+  return (
+    <div className="card sage stack" style={{ gap: 8 }}>
+      <div className="line">
+        <strong>{r.name} asked to join {r.groupName}</strong>
+        <span className="small muted">{fmtDate(r.at)}</span>
+      </div>
+      {r.note ? <p className="small muted">{r.note}</p> : null}
+      {waiting.length ? (
+        <div className="field">
+          <label htmlFor={`who-${r.id}`}>Who is this?</label>
+          <select id={`who-${r.id}`} value={memberId} onChange={(e) => setPicked(e.target.value)}>
+            {waiting.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}, already in the group
+              </option>
+            ))}
+            <option value="">Someone new</option>
+          </select>
+          <span className="small muted">
+            {memberId ? 'They will see and take over this person’s expenses and balance.' : 'They will be added as a new person.'}
+          </span>
+        </div>
+      ) : null}
+      <div className="acts">
+        <button type="button" className="btn sm" onClick={() => onAccept(r, memberId)}>
+          Let them in
+        </button>
+        <button type="button" className="btn ghost sm" onClick={() => onDecline(r)}>
+          Decline
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function JoinRequestsBanner({
   requests,
+  groups,
   onAccept,
   onDecline,
 }: {
   requests: JoinRequest[];
-  onAccept: (r: JoinRequest) => void;
+  groups: Group[];
+  onAccept: (r: JoinRequest, memberId: string) => void;
   onDecline: (r: JoinRequest) => void;
 }) {
   if (!requests.length) return null;
   return (
     <div className="stack" style={{ gap: 10 }}>
       {requests.map((r) => (
-        <div key={r.id} className="card sage stack" style={{ gap: 8 }}>
-          <div className="line">
-            <strong>{r.name} asked to join {r.groupName}</strong>
-            <span className="small muted">{fmtDate(r.at)}</span>
-          </div>
-          {r.note ? <p className="small muted">{r.note}</p> : null}
-          <div className="acts">
-            <button type="button" className="btn sm" onClick={() => onAccept(r)}>
-              Let them in
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => onDecline(r)}>
-              Decline
-            </button>
-          </div>
-        </div>
+        <JoinRequestCard key={r.id} r={r} group={groups.find((g) => g.id === r.groupId)} onAccept={onAccept} onDecline={onDecline} />
       ))}
     </div>
   );
@@ -874,16 +923,32 @@ export function JoinRequestsBanner({
 export function FriendsInput({
   friends,
   onChange,
+  onHalfTyped,
 }: {
   friends: Array<{ name: string; phone: string }>;
   onChange: (next: Array<{ name: string; phone: string }>) => void;
+  /** Gets a message while a friend is typed but not added yet, so that nobody is lost. */
+  onHalfTyped?: (message: string) => void;
 }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [err, setErr] = useState('');
+  const half = name.trim() || phone.trim();
+
+  useEffect(() => {
+    onHalfTyped?.(half ? `Tap “Add friend” to add ${name.trim() || 'this friend'} first, or clear the boxes.` : '');
+  }, [half, name]);
 
   const add = () => {
-    if (!name.trim()) return;
-    onChange([...friends, { name: name.trim(), phone: phone.trim() }]);
+    if (!name.trim()) return setErr('Enter your friend’s name.');
+    const check = requirePhone(phone, 'their');
+    if (check.error) return setErr(check.error);
+    if (friends.some((f) => f.name.toLowerCase() === name.trim().toLowerCase())) {
+      return setErr(`${name.trim()} is already on the list. Add a last initial to tell them apart.`);
+    }
+    if (friends.some((f) => f.phone === check.e164)) return setErr('That number is already on the list.');
+    setErr('');
+    onChange([...friends, { name: name.trim(), phone: check.e164 }]);
     setName('');
     setPhone('');
   };
@@ -925,7 +990,7 @@ export function FriendsInput({
           />
         </div>
         <div className="field">
-          <label htmlFor="friend-phone">WhatsApp (optional)</label>
+          <label htmlFor="friend-phone">WhatsApp number</label>
           <input
             id="friend-phone"
             type="tel"
@@ -941,8 +1006,9 @@ export function FriendsInput({
           />
         </div>
       </div>
+      <FieldError message={err} />
       <div>
-        <button type="button" className="btn ghost sm" disabled={!name.trim()} onClick={add}>
+        <button type="button" className="btn ghost sm" disabled={!half} onClick={add}>
           + Add friend
         </button>
       </div>

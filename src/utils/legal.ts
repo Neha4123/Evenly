@@ -1,5 +1,5 @@
 export const TERMS_VERSION = 'v1.1';
-export const PRIVACY_VERSION = 'v1.1';
+export const PRIVACY_VERSION = 'v1.2';
 export const LEGAL_LAST_UPDATED = '31 December 2026';
 export const LEGAL_LAST_UPDATED_ISO = '2026-12-31';
 export const SUPPORT_EMAIL = 'neha.r.connect@gmail.com';

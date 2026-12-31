@@ -77,6 +77,7 @@ describe('In-app browser Back/Forward navigation helpers', () => {
       ['/profile', { tab: 'more' }],
       ['/profile/plus', { tab: 'more', more: 'plus' }],
       ['/profile/settings', { tab: 'more', more: 'settings' }],
+      ['/profile/guide', { tab: 'more', more: 'guide' }],
       ['/profile/calc', { tab: 'more', more: 'calc' }],
       ['/profile/analytics', { tab: 'more', more: 'analytics' }],
       ['/assistant', { sub: 'assistant', aiMode: 'ask' }],
