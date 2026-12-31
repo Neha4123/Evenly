@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   generateReminder,
   logReminder,
@@ -14,7 +14,8 @@ import {
 import type { ToneKey } from '../../types/evenly';
 import { SPARK_PATH, TONES } from '../../utils/constants';
 import { waPhone, waUrl } from '../../utils/format';
-import { fmt, pairs } from '../../utils/ledger';
+import { amountToAsk, pickRemindTarget, remindTargets } from '../../utils/assistant';
+import { fmt } from '../../utils/ledger';
 import { RubberSegment, ShimmerBlock, TextType } from '../ui/MotionBits';
 import {
   Card,
@@ -39,20 +40,14 @@ export function AssistantScreen() {
   const { data, route, aiAvailable } = useStore();
   const [phoneInput, setPhoneInput] = useState('');
 
-  const targets = useMemo(() => {
-    const out: Array<{ g: (typeof data.groups)[0]; p: ReturnType<typeof pairs>[0] }> = [];
-    data.groups.forEach((g) => {
-      pairs(g, meOf(g)).forEach((p) => {
-        if (p.net > 0) out.push({ g, p });
-      });
-    });
-    return out;
-  }, [data.groups]);
+  const threadEnd = useRef<HTMLDivElement>(null);
+  const targets = useMemo(() => remindTargets(data.groups, meOf), [data.groups]);
+  const activeTarget = pickRemindTarget(targets, route.remindGroup, route.remindOther);
 
-  const activeTarget =
-    targets.find((t) => t.g.id === route.remindGroup && t.p.other === route.remindOther) ||
-    targets[0] ||
-    null;
+  // Keeps the newest answer, and the box to ask the next question, above the menu bar.
+  useEffect(() => {
+    if (route.aiMode === 'ask' && route.chat.length) threadEnd.current?.scrollIntoView({ block: 'end' });
+  }, [route.aiMode, route.chat.length]);
 
   const targetMember = activeTarget ? memberOf(activeTarget.g, activeTarget.p.other) : null;
   const limitErr = activeTarget ? remindLimitMessage(activeTarget.g, activeTarget.p.other) : '';
@@ -92,7 +87,7 @@ export function AssistantScreen() {
 
       {route.aiMode === 'ask' ? (
         <Card className="ai stack">
-          <div className="thread">
+          <div className="thread" role="log" aria-live="polite" aria-label="Conversation">
             {route.chat.length === 0 ? (
               <div className="bub bot">
                 Ask about your open balances, overdue items, or payments waiting for confirmation.
@@ -117,7 +112,7 @@ export function AssistantScreen() {
 
           <div className="chips">
             {QUICK_PROMPTS.map((q) => (
-              <button key={q} type="button" onClick={() => void sendChatQuestion(q)}>
+              <button key={q} type="button" disabled={route.chatBusy} onClick={() => void sendChatQuestion(q)}>
                 {q}
               </button>
             ))}
@@ -141,12 +136,13 @@ export function AssistantScreen() {
               Ask
             </button>
           </form>
+          <div ref={threadEnd} className="threadend" />
         </Card>
       ) : (
         <div className="stack">
           {targets.length === 0 ? (
             <Card>
-              <p className="muted">No one owes you money right now. Nothing to remind anyone about!</p>
+              <p className="muted">There is nothing to remind anyone about right now. Payments already marked as paid wait for you to confirm them.</p>
             </Card>
           ) : (
             <Card className="ai stack">
@@ -168,7 +164,7 @@ export function AssistantScreen() {
                 >
                   {targets.map(({ g, p }) => (
                     <option key={`${g.id}|${p.other}`} value={`${g.id}|${p.other}`}>
-                      {p.name} · {fmt(p.net)} ({g.name})
+                      {p.name} · {fmt(amountToAsk(p))} ({g.name})
                     </option>
                   ))}
                 </select>
@@ -183,11 +179,11 @@ export function AssistantScreen() {
               ) : null}
 
               <div className="field">
-                <label>Tone</label>
+                <span className="lab">Tone</span>
                 <RubberSegment<ToneKey>
                   ariaLabel="Reminder tone"
                   value={route.remindTone}
-                  onChange={(remindTone) => setRoute({ remindTone, remindDraft: '' })}
+                  onChange={(remindTone) => setRoute({ remindTone, remindDraft: '', remindEdit: false, remindError: '' })}
                   options={[
                     { value: 'friendly', label: TONES.friendly },
                     { value: 'casual', label: TONES.casual },
@@ -207,7 +203,7 @@ export function AssistantScreen() {
 
               <FieldError message={limitErr || route.remindError} />
 
-              {route.remindDraft && activeTarget && targetMember ? (
+              {(route.remindDraft || route.remindEdit) && activeTarget && targetMember ? (
                 <div className="stack" style={{ gap: 10 }}>
                   {route.remindEdit ? (
                     <textarea
@@ -263,6 +259,7 @@ export function AssistantScreen() {
                         <input
                           type="tel"
                           value={phoneInput}
+                          aria-label={`WhatsApp number for ${targetMember.name}`}
                           placeholder="98765 43210"
                           onChange={(e) => setPhoneInput(e.target.value)}
                         />
