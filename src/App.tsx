@@ -8,6 +8,7 @@ import { ExpenseDetailScreen } from './components/screens/ExpenseDetailScreen';
 import { ExpenseFormScreen } from './components/screens/ExpenseFormScreen';
 import { GroupDetailScreen } from './components/screens/GroupDetailScreen';
 import { GroupsScreen } from './components/screens/GroupsScreen';
+import { GuideScreen } from './components/screens/GuideScreen';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { LegalDocScreen } from './components/screens/LegalScreens';
 import { MembersScreen } from './components/screens/MembersScreen';
@@ -150,6 +151,7 @@ function EvenlyShell() {
   } else if (route.tab === 'more') {
     if (route.more === 'plus') body = <PlusScreen />;
     else if (route.more === 'settings') body = <SettingsScreen />;
+    else if (route.more === 'guide') body = <GuideScreen />;
     else if (route.more === 'calc') body = <CalculatorScreen />;
     else if (route.more === 'analytics') {
       body = effectiveIsAdmin() ? <AnalyticsScreen /> : <ProfileScreen />;

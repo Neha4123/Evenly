@@ -344,7 +344,7 @@ export interface RouteState {
   groupId: string | null;
   sheet: null | 'expense' | 'detail' | 'members';
   expenseId: string | null;
-  more: null | 'plus' | 'settings' | 'calc' | 'analytics';
+  more: null | 'plus' | 'settings' | 'guide' | 'calc' | 'analytics';
   sub: null | 'assistant' | 'alerts';
   doc: null | 'privacy' | 'terms';
   authMode: null | 'in' | 'signup' | 'verify_otp' | 'forgot' | 'new';

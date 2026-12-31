@@ -2359,7 +2359,7 @@ export function closeSheet() {
   emit(true);
 }
 
-export function openMoreSub(sub: 'plus' | 'settings' | 'calc' | 'analytics') {
+export function openMoreSub(sub: 'plus' | 'settings' | 'guide' | 'calc' | 'analytics') {
   if (sub === 'analytics' && !effectiveIsAdmin()) {
     setFlash('Product analytics is restricted to authorized administrators.');
     return;
