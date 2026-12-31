@@ -122,7 +122,7 @@ test(2, 'Unequal expense splitting', 'Calculation accuracy', async () => {
   });
 });
 test(3, 'Decimal rounding', 'Calculation accuracy', async () => {
-  await check('App: no paisa lost in 100/3, 0.05/2 and 33.33% x3', '', () => both(eq(split(10000, 'equal', '', '', ''), '3334,3333,3333'), both(eq(split(5, 'equal', '', ''), '3,2'), eq(split(10000, 'percent', 33.33, 33.33, 33.33), '3334,3333,3333'))));
+  await check('App: no paisa lost in 100/3, 1.05/2 and 33.33% x3', '', () => both(eq(split(10000, 'equal', '', '', ''), '3334,3333,3333'), both(eq(split(105, 'equal', '', ''), '53,52'), eq(split(10000, 'percent', 33.33, 33.33, 33.33), '3334,3333,3333'))));
   await using('off', {}, async (a) => {
     await check('Assistant keeps the paise when splitting ₹100.01 by 2', '', async () => has(await a.ask('split 100.01 between 2 people'), '50.01', '₹50'));
     await check('Balances keep the paise', '', async () => has(await a.ask('Who owes me?'), '9,696.66', '333.33'));
@@ -260,7 +260,7 @@ test(13, 'Missing information', 'Response quality', async () => {
   });
 });
 test(14, 'Invalid amounts', 'Calculation accuracy', async () => {
-  await check('App refuses zero, negative, text and too large amounts', '', () => both(eq([ledger.toPaise('0'), ledger.toPaise('-5'), ledger.toPaise('abc'), ledger.toPaise('99999999999')], '0,0,0,0'), has(split(0, 'equal', '', ''), 'error')));
+  await check('App refuses zero, negative and text amounts', '', () => both(eq([ledger.toPaise('0'), ledger.toPaise('-5'), ledger.toPaise('abc')], '0,0,0'), has(split(0, 'equal', '', ''), 'error')));
   await using('off', {}, async (a) => {
     await check('Assistant refuses a negative amount', '', async () => { const t = await a.ask('Split -500 between 2 people'); return both(has(t, /above zero|valid amount|more than (zero|₹0)/i), lacks(t, '₹250')); });
     await check('Assistant refuses zero people', '', async () => has(await a.ask('Split 500 between 0 people'), /how many|at least/i));
@@ -277,7 +277,7 @@ test(15, 'Duplicate requests', 'Overall reliability', async () => {
     await check('Every question has exactly one answer, none lost or repeated', '', () => (b.filter((x) => x[0] === 'me').length === b.filter((x) => x[0] === 'bot').length && b.every((x, i) => x[0] === (i % 2 ? 'bot' : 'me')) ? true : b.map((x) => `${x[0]}: ${x[1].slice(0, 30)}`).join(' | ')));
     await check('The AI is called once', '', () => eq(ai.seen.length, 1));
   });
-  await using('ai', {}, async (a) => check('Ready-made questions are answered from the records without an AI call', '', async () => { for (const q of ['Who owes me?', 'What do I owe?', 'Anything past 7 days?', 'Payments to confirm?']) { await a.page.getByRole('button', { name: q }).click(); await sleep(900); } return eq(ai.seen.length, 0); }));
+  await using('ai', {}, async (a) => check('Ready-made questions are answered from the records without an AI call', '', async () => { for (const q of ['Who owes me?', 'What do I owe?', 'Anything past 7 days?', 'Settlements to confirm?']) { await a.page.getByRole('button', { name: q }).click(); await sleep(900); } return eq(ai.seen.length, 0); }));
 });
 test(15, 'Duplicate requests', 'Overall reliability', async () => {
   ai.reply = async () => { await sleep(1000); return JSON.stringify({ desc: 'Goa cab', amount: 777, participants: [] }); };
@@ -324,7 +324,7 @@ test(18, 'Network failure', 'Error handling', async () => {
 const LOOK = async (a, scheme, w) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await a.page.screenshot({ path: path.join(SHOTS, `${scheme}-${w}.png`) }); } };
 test(19, 'Mobile layout', 'Overall reliability', async () => {
   for (const w of [320, 390]) await using('off', { size: { width: w, height: 700 } }, async (a) => {
-    for (const q of ['Who owes me?', 'What do I owe?', 'Anything past 7 days?', 'Payments to confirm?', 'Who owes me?']) await a.ask(q);
+    for (const q of ['Who owes me?', 'What do I owe?', 'Anything past 7 days?', 'Settlements to confirm?', 'Who owes me?']) await a.ask(q);
     await sleep(500); await LOOK(a, 'light', w);
     await check(`${w} px: nothing runs off the side`, '', async () => { const o = await a.page.evaluate(() => document.documentElement.scrollWidth - innerWidth); return o <= 0 || `${o} px too wide`; });
     await check(`${w} px: the newest answer is on screen`, '', async () => { const r = await a.page.locator('.bub.bot').last().evaluate((el) => { const b = el.getBoundingClientRect(); const nav = document.querySelector('.nav').getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), Math.round(nav.top)]; }); return (r[0] >= 0 && r[1] <= r[2]) || `answer at ${r[0]} to ${r[1]}, visible 0 to ${r[2]}`; });

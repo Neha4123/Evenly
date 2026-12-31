@@ -1,3 +1,4 @@
+import { TEST_MODE } from './testing';
 import type { NavTab, PairStatus, ToneKey } from '../types/evenly';
 
 export const TONES: Record<ToneKey, string> = {
@@ -8,11 +9,11 @@ export const TONES: Record<ToneKey, string> = {
 
 export const PREF_LABELS: Record<string, string> = {
   expense: 'Expenses',
-  confirm: 'Payments',
+  confirm: TEST_MODE ? 'Simulated settlements' : 'Payments',
   reminder: 'Still to pay',
   deadline: '7-day reminders',
   invite: 'Friends joining',
-  people: 'Name and UPI ID changes',
+  people: TEST_MODE ? 'Name changes' : 'Name and UPI ID changes',
 };
 
 export const PREF_GROUPS: Record<string, string[]> = {

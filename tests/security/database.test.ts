@@ -355,6 +355,14 @@ describe('Settlements', () => {
     assert.equal(await A.owes(g.gid, g.bm, 'me'), 0);
     assert.equal(await B.owes(g.gid, g.bm, 'me'), 0);
   });
+  it('TST-01 records are marked as simulated and nobody can save or turn one into a real one', async (t) => {
+    const g = await cab();
+    yes(t, await A.ops(g.gid, [{ ...expense('me', 20000, { me: 10000, [g.bm]: 10000 }), simulated: false }]));
+    yes(t, await B.ops(g.gid, [{ ...payment(g.bm, 'me', 30000), simulated: false }]));
+    await A.write('PATCH', `settlements?group_id=eq.${g.gid}`, { simulated: false });
+    sql(`update expenses set simulated=false where group_id='${g.gid}'`);
+    assert.equal(sql(`select bool_and(simulated) from (select simulated from expenses where group_id='${g.gid}' union all select simulated from settlements where group_id='${g.gid}') x`), 't');
+  });
   it('SET-02 part payment leaves the rest open', async (t) => {
     const g = await cab();
     const p = payment(g.bm, 'me', 10000);

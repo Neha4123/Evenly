@@ -1,4 +1,5 @@
 import type { Group, PairSummary, ToneKey } from '../types/evenly';
+import { reminderPayLine, TEST_MODE } from './testing';
 import { computeShares, fmt, live, pairs, toPaise } from './ledger';
 
 /*
@@ -61,7 +62,7 @@ export function buildReminderFallback(
   myUpi: string
 ): string {
   const amt = fmt(amountToAsk(pair));
-  const upiLine = myUpi ? ` You can send it to ${myUpi}.` : '';
+  const payLine = reminderPayLine(myUpi);
   const dueLine =
     pair.state === 'overdue'
       ? ` It’s been ${pair.days} days now (past the 7-day mark).`
@@ -70,12 +71,12 @@ export function buildReminderFallback(
         : '';
 
   if (tone === 'casual') {
-    return `Hey ${pair.name}! Quick ping about ${group.name} — ${amt} is still open.${dueLine}${upiLine} Thanks! — ${myName}`;
+    return `Hey ${pair.name}! Quick ping about ${group.name} — ${amt} is still open.${dueLine}${payLine} Thanks! — ${myName}`;
   }
   if (tone === 'firm') {
-    return `Hi ${pair.name}, following up on the open balance of ${amt} from ${group.name}.${dueLine} Please settle it when you get a chance and mark it paid in Evenly.${upiLine} Thanks, ${myName}.`;
+    return `Hi ${pair.name}, following up on the open balance of ${amt} from ${group.name}.${dueLine} Please settle it in Evenly when you get a chance.${payLine} Thanks, ${myName}.`;
   }
-  return `Hi ${pair.name}, hope you’re doing well! Just a gentle reminder that ${amt} is still pending for ${group.name}.${dueLine}${upiLine} No rush, whenever you’re free. — ${myName}`;
+  return `Hi ${pair.name}, hope you’re doing well! Just a gentle reminder that ${amt} is still pending for ${group.name}.${dueLine}${payLine} No rush, whenever you’re free. — ${myName}`;
 }
 
 /* ---------------- Answers worked out from the records ---------------- */
@@ -92,8 +93,8 @@ function bullets(lines: string[]): string {
 
 const late = (p: PairSummary) => (p.state === 'overdue' ? `, day ${p.days}` : '');
 function claimNote({ p }: Row): string {
-  if (p.inClaim > 0) return ` ${first(p.name)} marked ${fmt(p.inClaim)} as paid. It counts once you confirm it.`;
-  if (p.outClaim > 0) return ` You marked ${fmt(p.outClaim)} as paid. It is waiting for ${first(p.name)} to confirm.`;
+  if (p.inClaim > 0) return ` ${first(p.name)} marked ${fmt(p.inClaim)} as paid (simulated). It counts once you confirm it.`;
+  if (p.outClaim > 0) return ` You marked ${fmt(p.outClaim)} as paid (simulated). It is waiting for ${first(p.name)} to confirm.`;
   return '';
 }
 function personLine({ g, p }: Row): string {
@@ -163,7 +164,7 @@ function answerSplit(question: string, groups: Group[], meOf: MeOf): LocalAnswer
   }
   const typed = String(amounts[0]);
   const total = toPaise(parseFloat(typed) * (/k$/i.test(typed) ? 1000 : 1));
-  if (!total) return say('That is not a valid amount. Use one above zero, up to ₹1 crore. How much is the bill?');
+  if (!total) return say('That is not a valid amount. Use an amount above zero. How much is the bill?');
   if (withN) {
     const n = Number(withN[1]);
     return say(`Is that ${n} people in all, or ${n + 1} with you? Try “Split ${fmt(total)} between ${n + 1} people”.`);
@@ -250,11 +251,15 @@ export function answerLocally(
     return say('Tap “Write a reminder” at the top and pick the person. You read the message before anything is sent.');
   }
   if ((asksHow && /\b(settle|pay|mark|confirm)\b/.test(low)) || /^settle up[.!?]?$/.test(low)) {
-    return say('Pay your friend in your UPI app or in cash, then open the group and tap “Mark as paid”. It counts as settled once they confirm it.');
+    return say(
+      TEST_MODE
+        ? 'Open the group and tap “Simulate Settlement” next to your friend. No real money moves in test mode. It counts as settled once they confirm it.'
+        : 'Pay your friend in your UPI app or in cash, then open the group and tap “Mark as paid”. It counts as settled once they confirm it.'
+    );
   }
   if (command && !asksHow) {
     return say(
-      'I can only read your records, so nothing was changed. Open the group to add an expense, mark a payment as paid, or confirm money you received.'
+      'I can only read your records, so nothing was changed. Open the group to add an expense, simulate a settlement, or confirm one a friend simulated.'
     );
   }
 
@@ -350,9 +355,9 @@ export function answerLocally(
   const oweText = () => `You owe ${fmt(sum(owe))}${inWhere}:\n${bullets(owe.map(short))}`;
 
   if (intent === 'confirm') {
-    const mine = rows.filter((x) => x.p.inClaim > 0).map((x) => `${x.p.name} marked ${fmt(x.p.inClaim)} as paid${place(x)}`);
+    const mine = rows.filter((x) => x.p.inClaim > 0).map((x) => `${x.p.name} marked ${fmt(x.p.inClaim)} as paid (simulated)${place(x)}`);
     const theirs = rows.filter((x) => x.p.outClaim > 0).map((x) => `${fmt(x.p.outClaim)} to ${x.p.name}${place(x)}`);
-    if (!mine.length && !theirs.length) return done(`No payments are waiting for confirmation${inWhere}.`);
+    if (!mine.length && !theirs.length) return done(`No simulated settlements are waiting for confirmation${inWhere}.`);
     return done([
       mine.length ? `Waiting for you to confirm:\n${bullets(mine)}` : 'Nothing is waiting for you to confirm.',
       theirs.length ? `Waiting for others to confirm:\n${bullets(theirs)}` : '',

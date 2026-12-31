@@ -9,6 +9,7 @@ import {
 } from '../../store/evenlyStore';
 import { fmtDate } from '../../utils/format';
 import { fmt } from '../../utils/ledger';
+import { SIMULATED } from '../../utils/testing';
 import { RubberSegment } from '../ui/MotionBits';
 import { BalanceRow, Card, SectionTitle, Title } from '../ui/Shared';
 
@@ -122,7 +123,7 @@ export function SettlementsScreen() {
                           {s.from === me ? 'You' : from.name} → {s.to === me ? 'You' : to.name}
                         </strong>
                         <div className="small muted">
-                          {g.name} · {fmtDate(s.confirmedAt || s.at)}
+                          {SIMULATED} · {g.name} · {fmtDate(s.confirmedAt || s.at)}
                           {s.ageDays != null ? ` · day ${s.ageDays}` : ''}
                         </div>
                       </div>
@@ -142,7 +143,7 @@ export function SettlementsScreen() {
                         style={{ justifySelf: 'start' }}
                         onClick={() => undoConfirmation(g.id, s.id)}
                       >
-                        Not received after all
+                        Take back confirmation
                       </button>
                     ) : null}
                   </div>
@@ -150,7 +151,7 @@ export function SettlementsScreen() {
               })}
             </div>
           ) : (
-            <p className="muted small">No confirmed payments yet.</p>
+            <p className="muted small">No simulated settlements confirmed yet.</p>
           )}
         </Card>
       ) : null}

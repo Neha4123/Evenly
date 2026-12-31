@@ -37,6 +37,7 @@ import {
   useStore,
 } from './store/evenlyStore';
 import { BELL_PATH, NAV_ITEMS, SPARK_PATH } from './utils/constants';
+import { TEST_LABEL, TEST_MODE } from './utils/testing';
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -169,6 +170,11 @@ function EvenlyShell() {
     <ClickSpark>
       <CursorGlowBg />
       <div className="wrap">
+        {TEST_MODE ? (
+          <div className="testbar" role="note">
+            <span>{TEST_LABEL}</span>
+          </div>
+        ) : null}
         {adminAuthorized && showChrome ? (
           <div className="previewbar">
             {samplePreviewActive

@@ -6,6 +6,7 @@ import type { Group } from '../../types/evenly';
 import { amountToAsk, checkAiReminder } from '../../utils/assistant';
 import { uid, waUrl } from '../../utils/format';
 import { DAY, fmt, pairs } from '../../utils/ledger';
+import { reminderPayLine } from '../../utils/testing';
 import {
   buildPersonalizedReminder,
   calculateItemWiseBreakdown,
@@ -348,8 +349,7 @@ export function PlusFeaturesLab({
           rebuildLocalReminder(activeCandidate, tone);
           return;
         }
-        const upiSuffix = data.profile.upi ? `\nUPI: ${data.profile.upi}` : '';
-        setDraftMsg(`${res.text}${upiSuffix}`);
+        setDraftMsg(`${res.text}${reminderPayLine(data.profile.upi)}`);
       } else {
         rebuildLocalReminder(activeCandidate, tone);
       }

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { TEST_MODE } from '../../utils/testing';
 import {
   ArrowLeft,
   ChevronDown,
@@ -123,6 +124,12 @@ export function LegalDocScreen({ doc }: { doc: 'privacy' | 'terms' }) {
             </strong>{' '}
             Evenly is not responsible for failed, delayed, or incorrect payments.
           </div>
+          {TEST_MODE ? (
+            <p>
+              <strong>During testing:</strong> all settlements in Evenly are simulated. Please do not
+              send real money because of anything shown here.
+            </p>
+          ) : null}
         </>
       ),
     },

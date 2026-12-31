@@ -56,7 +56,7 @@ It brings group expense tracking, flexible bill splitting, two-step settlement c
 | 🧾 | **Manual Expense Entry** | Add, edit, review, and cancel expenses with built-in calculator support and payer/participant tracking. | Implemented |
 | 📲 | **WhatsApp Invitations** | Generate shareable invite codes and validated `wa.me` links for inviting friends directly. | Implemented |
 | 🔔 | **Payment Reminders** | Draft polite, ready-to-copy or WhatsApp-ready reminders with tone selection and reminder history. | Implemented |
-| 🤝 | **Settlement Tracking** | Track open FIFO balances with a 7-day countdown, UPI pay links, "Mark as paid" claims, and receiver confirmation. | Implemented |
+| 🤝 | **Settlement Tracking** | Track open FIFO balances with a 7-day countdown, simulated settlements, and receiver confirmation. | Implemented |
 | 🤖 | **AI Expense Assistant** | Server-proxied Gemini assistant for Q&A, natural-language expense parsing, reminder drafting, and bill scanning with graceful local fallbacks. | Implemented |
 | 🔐 | **Authentication & Privacy** | Email/password auth via Supabase Auth, optional interactive preview mode when unconfigured, legal docs, and privacy-first PII redaction before AI prompts. | Implemented |
 | 📊 | **Admin Analytics** | Server-gated admin dashboard (`is_admin()` / `scoreboard_totals()`) for settlement velocity, account totals, and group health. | Implemented |
@@ -87,7 +87,7 @@ flowchart LR
     class E,I accent;
 ```
 
-**Important:** Evenly tracks expenses, balances, and confirmations. Actual payments happen outside the app (for example, via UPI apps or cash). Both sides stay aligned through a two-step flow: the payer marks an amount as paid, and the receiver confirms once it lands.
+**Important:** Evenly tracks expenses, balances, and confirmations. During the pilot every settlement is simulated and no real money moves. Both sides stay aligned through a two-step flow: one friend simulates the settlement, and the other confirms it.
 
 ---
 
@@ -298,7 +298,8 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   │   └── send-welcome-notifications/
 │   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
 │   ├── security_hardening.sql         # Checks on every change; safe to repeat
-│   ├── bill_amount_rules.sql          # Bill amount rule; run last, safe to repeat
+│   ├── bill_amount_rules.sql          # Bill amount rule; safe to repeat
+│   ├── testing_mode.sql               # Marks pilot records as simulated; safe to repeat
 │   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
 │   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
@@ -356,6 +357,7 @@ VITE_TURNSTILE_KEY=""
 
 - **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql` and `bill_amount_rules.sql` from `supabase/` in the Supabase SQL Editor, in this order.
 - **Existing database:** Run `upgrade_existing.sql`, then the same five files after it. `security_hardening.sql` comes after the others, and `bill_amount_rules.sql` always comes last.
+- **Testing mode:** Run `testing_mode.sql` after all of the above. It gives expenses and settlements a `simulated` mark that the app cannot change. `TEST_MODE` in `src/utils/testing.ts` removes every payment link and UPI ID from the app.
 - **Bill amounts:** A bill must be more than ₹1 with at most two decimals, and there is no business maximum. The rule is in `src/utils/bill.ts` (form and server) and `supabase/bill_amount_rules.sql` (database). Run the SQL file before deploying the matching app version, otherwise bills above ₹1 crore are refused by the old database limit.
 
 ### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)
@@ -411,7 +413,7 @@ Evenly is built around clear, transparent handling of shared expense records, ag
 - **Mandatory Signup Consent & 18+ Eligibility:** All signup flows display an initially unchecked, mandatory checkbox immediately above the create-account/continue button: *"I confirm that I am at least 18 years old and agree to Evenly’s Terms of Use and Privacy Policy."* Submission is blocked unless accepted. Returning users who already accepted the active version are not prompted repeatedly.
 - **Dedicated Consent Gate (OAuth & Policy Updates):** Signed-in accounts missing a current consent record or holding an outdated policy version are routed to a focused consent gate before accessing protected application screens.
 - **Versioned Consent Storage & RLS:** Run `supabase/legal_consent_migration.sql` in the Supabase SQL Editor (idempotent; safe to re-run). It creates `public.user_consents` with a unique `(user_id, terms_version, privacy_version)` index, strict Row Level Security (`auth.uid() = user_id` for reads/inserts; updates/deletes blocked from client roles), the authenticated `record_user_consent()` and `get_my_latest_consent()` RPCs, and the `init_consent_from_signup()` trigger on `auth.users` so consent is recorded only when account creation succeeds.
-- **Payment Verification Limitations:** Evenly never processes, holds, transfers, or guarantees payments. UPI links only open the user's chosen payment app—users should always verify incoming money directly in their bank or UPI app before confirming a settlement.
+- **Payment Verification Limitations:** Evenly never processes, holds, transfers, or guarantees payments. During the pilot there are no payment links and no UPI IDs in the app, and every settlement is simulated.
 - **AI Transparency:** AI features process limited expense context (with email addresses, UPI IDs, and phone numbers stripped via `redactPii()` on balance summaries) to assist with summaries, parsing, and reminders. Users should always review AI suggestions before sharing or confirming balances.
 - **Account Deletion:** Settings → **Account & Privacy** provides a confirmation dialog explaining that personal profile details are removed while shared group records may remain visible in anonymised form (`Former member`) for other group members. `POST /api/account/delete` executes `erase_me()` under the authenticated user's JWT and permanently removes the Supabase Auth login record when the optional server-only `SUPABASE_SERVICE_ROLE_KEY` is configured; if that secret is absent, it honestly reports profile erasure/anonymisation and provides a direct support request email (`neha.r.connect@gmail.com`).
 - **Environment Variables (names only — never store secret values in client code):**
