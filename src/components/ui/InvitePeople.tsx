@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { addMember, useStore } from '../../store/evenlyStore';
 import type { Group, Member } from '../../types/evenly';
-import { inviteOpen, inviteText, waPhone, waUrl } from '../../utils/format';
+import { fmtDate, formatCode, inviteOpen, inviteText, waPhone, waShareUrl, waUrl } from '../../utils/format';
 import { alreadyInvited, noteInvited, takeJustMade } from '../../utils/invited';
 import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from './Avatar';
-import { Card, FieldError, SectionTitle } from './Shared';
+import { Card, CopyButton, FieldError, SectionTitle } from './Shared';
 
 /** WhatsApp opens on this friend's chat with the welcome message written. Only the person can press Send there. */
 export function inviteHref(group: Group, friend: { name: string; phone?: string }, sender: string): string {
@@ -48,6 +48,29 @@ export function WhatsAppInviteLink({
     >
       {label}
     </a>
+  );
+}
+
+/** The code and link anyone can be sent, without adding them first. */
+export function InviteLinkBox({ group }: { group: Group }) {
+  const { data } = useStore();
+  if (!group.code || !inviteOpen(group)) return null;
+  const origin = window.location.origin;
+  const text = inviteText({ sender: data.profile.name, group: group.name, code: group.code, origin });
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="code">{formatCode(group.code)}</div>
+      <p className="small muted">
+        Anyone with this code or link can ask to join.
+        {group.inviteUntil ? ` Expires ${fmtDate(group.inviteUntil)}.` : ''}
+      </p>
+      <div className="acts">
+        <CopyButton text={`${origin}/#join=${group.code}`} label="Copy invite link" className="btn ghost sm" />
+        <a className="btn ghost sm" href={waShareUrl(text)} target="_blank" rel="noopener noreferrer">
+          Share on WhatsApp
+        </a>
+      </div>
+    </div>
   );
 }
 
