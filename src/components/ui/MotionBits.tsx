@@ -822,8 +822,15 @@ export function TextType({
   }, [text, speed]);
 
   return (
-    <span className={className} aria-label={text}>
-      <span aria-hidden="true">{text.slice(0, shown)}</span>
+    <span className={className}>
+      {shown < text.length ? (
+        <>
+          <span className="sr-only">{text}</span>
+          <span aria-hidden="true">{text.slice(0, shown)}</span>
+        </>
+      ) : (
+        text
+      )}
     </span>
   );
 }

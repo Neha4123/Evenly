@@ -25,13 +25,14 @@ test('waUrl formats Indian 10-digit numbers with +91 prefix and rejects invalid 
 });
 
 test('upiUrl validates UPI format, amount range, and INR currency', () => {
-  const link = upiUrl('asha@okaxis', 'Asha', 125000, 'Evenly - Goa');
+  const link = upiUrl('asha@okaxis', 'Asha', 125000, 'Evenly - Goa', false);
   assert.ok(link.startsWith('upi://pay?'));
   assert.ok(link.includes('pa=asha%40okaxis'));
   assert.ok(link.includes('am=1250'));
   assert.ok(link.includes('cu=INR'));
-  assert.equal(upiUrl('bad upi', 'Asha', 125000, 'Note'), '');
-  assert.equal(upiUrl('asha@okaxis', 'Asha', 0, 'Note'), '');
+  assert.ok(upiUrl('asha@okaxis', 'Asha', 250000000050, 'Note', false).includes('am=2500000000.50&'));
+  assert.equal(upiUrl('bad upi', 'Asha', 125000, 'Note', false), '');
+  assert.equal(upiUrl('asha@okaxis', 'Asha', 0, 'Note', false), '');
 });
 
 test('checkUpi, formatCode, normalizeCode, and validation helpers behave cleanly', () => {

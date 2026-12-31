@@ -9,6 +9,7 @@ import {
   useStore,
 } from '../../store/evenlyStore';
 import { BELL_PATH, SPARK_PATH } from '../../utils/constants';
+import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from '../ui/Avatar';
 import { Card, DocLinks, MenuList, Title } from '../ui/Shared';
 
@@ -45,7 +46,7 @@ export function ProfileScreen() {
     {
       id: 'settings',
       title: 'Settings',
-      desc: 'Profile, UPI ID, notifications & theme',
+      desc: TEST_MODE ? 'Profile, notifications & theme' : 'Profile, UPI ID, notifications & theme',
       icon: ICONS.settings,
       onClick: () => openMoreSub('settings'),
     },
@@ -91,7 +92,9 @@ export function ProfileScreen() {
               </span>
             ) : null}
           </div>
-          <p className="small muted">{data.profile.upi || 'No UPI ID saved yet'}</p>
+          {TEST_MODE ? null : (
+            <p className="small muted">{data.profile.upi || 'No UPI ID saved yet'}</p>
+          )}
         </div>
       </Card>
 

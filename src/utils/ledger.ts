@@ -1,3 +1,4 @@
+import { TEST_MODE } from './testing';
 import type {
   AlertItem,
   ClosedLot,
@@ -11,6 +12,7 @@ import type {
   PairSummary,
   SplitMode,
 } from '../types/evenly';
+import { billPaiseError, MAX_EXACT_PAISE } from './bill';
 
 export const DAY = 864e5;
 export const LIMIT = 7;
@@ -18,20 +20,24 @@ export const LIMIT = 7;
 export function toPaise(v: string | number | null | undefined): number {
   const raw = String(v ?? '').replace(/[,\s₹]/g, '').trim();
   if (!raw || raw.startsWith('-')) return 0;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 && n <= 1e7 ? Math.round(n * 100) : 0;
+  const plain = /^(\d+)(?:\.(\d{0,2}))?$/.exec(raw);
+  // Plain amounts are read digit by digit, because multiplying a large one by 100 can lose a paisa.
+  const paise = plain ? Number(plain[1] + (plain[2] || '').padEnd(2, '0')) : Math.round(Number(raw) * 100);
+  return paise > 0 && paise <= MAX_EXACT_PAISE ? paise : 0;
 }
 
 export function fmt(paise: number): string {
   const neg = paise < 0;
   const abs = Math.abs(Math.round(paise));
-  const whole = Math.floor(abs / 100);
   const dec = abs % 100;
+  const whole = (abs - dec) / 100;
   return (neg ? '−' : '') + '₹' + whole.toLocaleString('en-IN') + (dec ? '.' + String(dec).padStart(2, '0') : '');
 }
 
 export function rupees(paise: number): string {
-  return paise ? String(paise / 100) : '';
+  if (!paise) return '';
+  const dec = paise % 100;
+  return String((paise - dec) / 100) + (dec ? `.${String(dec).padStart(2, '0').replace(/0$/, '')}` : '');
 }
 
 export function live(g: Group): Expense[] {
@@ -264,14 +270,24 @@ export function remainingToPay(pair: Pick<PairSummary, 'net' | 'outClaim'>): num
   return pair.net < 0 ? Math.max(0, -pair.net - pair.outClaim) : 0;
 }
 
+/** Hands out the paise left over from rounding, one each. It can be negative when a very large bill is divided. */
+function spreadRemainder(shares: Record<string, number>, ids: string[], rem: number) {
+  for (let i = 0; rem !== 0; i = (i + 1) % ids.length) {
+    const step = rem > 0 ? 1 : -1;
+    if (step < 0 && shares[ids[i]] <= 0) continue;
+    shares[ids[i]] += step;
+    rem -= step;
+  }
+}
+
 export function computeShares(
   total: number,
   mode: SplitMode,
   list: Array<{ id: string; on: boolean; val: string }>
 ): { shares?: Record<string, number>; error?: string; left?: number } {
   const active = list.filter((p) => p.on);
-  if (!Number.isInteger(total) || total <= 0) return { error: 'Enter a bill amount above zero.' };
-  if (total > 1e9) return { error: 'That amount looks too large. Check the total.' };
+  const billError = billPaiseError(total);
+  if (billError) return { error: billError };
   if (!active.length) return { error: 'Pick at least one person to split between.' };
 
   const shares: Record<string, number> = {};
@@ -309,13 +325,7 @@ export function computeShares(
       shares[p.id] = Math.floor((total * nums[i]) / sum);
       used += shares[p.id];
     });
-    let rem = total - used;
-    for (let i = 0; rem > 0; i = (i + 1) % active.length) {
-      if (nums[i] > 0) {
-        shares[active[i].id]++;
-        rem--;
-      }
-    }
+    spreadRemainder(shares, active.filter((_, i) => nums[i] > 0).map((p) => p.id), total - used);
   } else if (mode === 'shares') {
     const nums: number[] = [];
     for (const p of active) {
@@ -335,13 +345,7 @@ export function computeShares(
       shares[p.id] = Math.floor((total * nums[i]) / sum);
       used += shares[p.id];
     });
-    let rem = total - used;
-    for (let i = 0; rem > 0; i = (i + 1) % active.length) {
-      if (nums[i] > 0) {
-        shares[active[i].id]++;
-        rem--;
-      }
-    }
+    spreadRemainder(shares, active.filter((_, i) => nums[i] > 0).map((p) => p.id), total - used);
   } else {
     const base = Math.floor(total / active.length);
     let rem = total - base * active.length;
@@ -369,8 +373,8 @@ export function itemShares(
   const raw: Record<string, number> = {};
   let sum = 0;
 
-  if (!Number.isInteger(total) || total <= 0) return { error: 'Enter a bill amount above zero.' };
-  if (total > 1e9) return { error: 'That amount looks too large. Check the total.' };
+  const billError = billPaiseError(total);
+  if (billError) return { error: billError };
   if (!rows.length) return { error: 'Add at least one item and its price.' };
 
   for (let i = 0; i < rows.length; i++) {
@@ -395,12 +399,7 @@ export function itemShares(
     shares[k] = Math.floor((total * raw[k]) / sum);
     used += shares[k];
   });
-  for (let i = 0; used !== total; i = (i + 1) % keys.length) {
-    const step = used < total ? 1 : -1;
-    if (step < 0 && shares[keys[i]] <= 0) continue;
-    shares[keys[i]] += step;
-    used += step;
-  }
+  spreadRemainder(shares, keys, total - used);
   for (const k in shares) {
     if (!shares[k]) delete shares[k];
   }
@@ -499,7 +498,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.from,
           at: s.at,
           g: g.id,
-          text: `${nameOf(s.from)} marked ${fmt(s.amount)} as paid in ${g.name}. Confirm once it reaches you.`,
+          text: `${nameOf(s.from)} simulated a settlement of ${fmt(s.amount)} in ${g.name}. Confirm it to update your balance. No real money is involved.`,
         });
       }
       if (s.status === 'confirmed' && s.from === me && s.confirmedAt && now - s.confirmedAt < 14 * DAY) {
@@ -509,7 +508,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.confirmedAt,
           g: g.id,
-          text: `${nameOf(s.to)} confirmed your payment of ${fmt(s.amount)} in ${g.name}.`,
+          text: `${nameOf(s.to)} confirmed your simulated settlement of ${fmt(s.amount)} in ${g.name}.`,
         });
       }
       if (s.undoneAt && s.from === me && now - s.undoneAt < 14 * DAY) {
@@ -519,7 +518,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.undoneAt,
           g: g.id,
-          text: `${nameOf(s.to)} took back a confirmation of ${fmt(s.amount)} in ${g.name}. It was a mistake, so it does not count as received.`,
+          text: `${nameOf(s.to)} took back the confirmation of your simulated ${fmt(s.amount)} settlement in ${g.name}. It no longer counts.`,
         });
       } else if (s.status === 'rejected' && s.from === me && s.rejectedAt && now - s.rejectedAt < 14 * DAY) {
         out.push({
@@ -528,7 +527,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.rejectedAt,
           g: g.id,
-          text: `${nameOf(s.to)} has not received your ${fmt(s.amount)} in ${g.name} yet.${s.note ? ` Note: “${s.note}”` : ''}`,
+          text: `${nameOf(s.to)} did not confirm your simulated settlement of ${fmt(s.amount)} in ${g.name}.${s.note ? ` Note: “${s.note}”` : ''}`,
         });
       }
     });
@@ -580,7 +579,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: l.m,
           at: l.at,
           g: g.id,
-          text: `${msg.replace('They is', 'They are')} in ${g.name}${l.what === 'upi' ? '. Check it before you pay.' : '.'}`,
+          text: `${msg.replace('They is', 'They are')} in ${g.name}${l.what === 'upi' && !TEST_MODE ? '. Check it before you pay.' : '.'}`,
         });
       }
     });

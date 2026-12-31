@@ -16,7 +16,7 @@ AI-powered expense splitting and smarter group settlements.
   <img src="https://img.shields.io/badge/React-19.0.1-176B50?style=flat-square&logo=react&logoColor=white" alt="React" />
   <img src="https://img.shields.io/badge/Vite-8.3.0-1F8A66?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-176B50?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
-  <img src="https://img.shields.io/badge/Unit%20Tests-26%2F26%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
+  <img src="https://img.shields.io/badge/Unit%20Tests-51%2F51%20passing-10B981?style=flat-square" alt="Unit Tests Passing" />
   <img src="https://img.shields.io/badge/Evenly%20Plus-Prototype%20Demo-0F4A38?style=flat-square" alt="Evenly Plus" />
 </p>
 
@@ -56,7 +56,7 @@ It brings group expense tracking, flexible bill splitting, two-step settlement c
 | 🧾 | **Manual Expense Entry** | Add, edit, review, and cancel expenses with built-in calculator support and payer/participant tracking. | Implemented |
 | 📲 | **WhatsApp Invitations** | Generate shareable invite codes and validated `wa.me` links for inviting friends directly. | Implemented |
 | 🔔 | **Payment Reminders** | Draft polite, ready-to-copy or WhatsApp-ready reminders with tone selection and reminder history. | Implemented |
-| 🤝 | **Settlement Tracking** | Track open FIFO balances with a 7-day countdown, UPI pay links, "Mark as paid" claims, and receiver confirmation. | Implemented |
+| 🤝 | **Settlement Tracking** | Track open FIFO balances with a 7-day countdown, simulated settlements, and receiver confirmation. | Implemented |
 | 🤖 | **AI Expense Assistant** | Server-proxied Gemini assistant for Q&A, natural-language expense parsing, reminder drafting, and bill scanning with graceful local fallbacks. | Implemented |
 | 🔐 | **Authentication & Privacy** | Email/password auth via Supabase Auth, optional interactive preview mode when unconfigured, legal docs, and privacy-first PII redaction before AI prompts. | Implemented |
 | 📊 | **Admin Analytics** | Server-gated admin dashboard (`is_admin()` / `scoreboard_totals()`) for settlement velocity, account totals, and group health. | Implemented |
@@ -87,7 +87,7 @@ flowchart LR
     class E,I accent;
 ```
 
-**Important:** Evenly tracks expenses, balances, and confirmations. Actual payments happen outside the app (for example, via UPI apps or cash). Both sides stay aligned through a two-step flow: the payer marks an amount as paid, and the receiver confirms once it lands.
+**Important:** Evenly tracks expenses, balances, and confirmations. During the pilot every settlement is simulated and no real money moves. Both sides stay aligned through a two-step flow: one friend simulates the settlement, and the other confirms it.
 
 ---
 
@@ -225,21 +225,7 @@ flowchart TB
 
 ## Testing
 
-The table below reflects only checks actually executed against the current codebase.
-
-| Check | Command / Probe | Result | Details |
-| --- | --- | :---: | --- |
-| **Production Build** | `npm run build` (`vite build`) | ✅ Passed | Compiled cleanly with `sourcemap: false` |
-| **TypeScript Check** | `npm run lint` (`tsc --noEmit`) | ✅ Passed | 0 errors (`supabase/functions` excluded for Deno runtime) |
-| **Unit Tests** | `npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts src/utils/adminAuth.test.ts` | ✅ Passed | **26 / 26 passed** across 4 suites (`adminAuth.test.ts`: 5, `ledger.test.ts`: 10, `onboarding.test.ts`: 6, `plus.test.ts`: 5), 0 failed, 0 skipped |
-| **Dependency Audit** | `bun audit` | ✅ Passed | 0 vulnerabilities (269 packages checked) |
-| **API Health Probe** | `GET /api/health` | ✅ Passed | `HTTP 200` (`aiConfigured: true`, `supabaseAuthRequired: true`) |
-| **API Auth Guard** | `POST /api/ai/ask` (no JWT) | ✅ Passed | `HTTP 401` (`not_signed_in`) |
-| **API CSRF Guard** | `POST /api/ai/ask` (spoofed `Origin`) | ✅ Passed | `HTTP 403` (`forbidden_origin`) |
-| **Code Coverage** | Not configured | ⚪ Not executed | No coverage reporter is configured in `package.json` |
-| **Live Auth / OTP / Edge Function / RLS E2E** | Live Supabase + Resend + WhatsApp | ⚪ Blocked | Pending SQL migrations, Edge Function deployment, and provider secrets |
-
-> **Note:** Unit test results cover pure ledger math, FIFO aging, validation, sanitization, diff/rebase logic, receipt tax splitting, reminder generation, settlement insights, phone E.164 normalization, 6-digit OTP validation/pasting, resend cooldown, public HTTPS logo checks, welcome email HTML/XSS escaping, and WhatsApp consent rules.
+See [Security and Testing](#security-and-testing) for the commands and latest results.
 
 ---
 
@@ -311,6 +297,9 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   ├── functions/
 │   │   └── send-welcome-notifications/
 │   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
+│   ├── security_hardening.sql         # Checks on every change; safe to repeat
+│   ├── bill_amount_rules.sql          # Bill amount rule; safe to repeat
+│   ├── testing_mode.sql               # Marks pilot records as simulated; safe to repeat
 │   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
 │   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
@@ -366,8 +355,10 @@ VITE_TURNSTILE_KEY=""
 
 ### 3. Apply database schema (when using Supabase)
 
-- **New database:** Run `supabase/schema.sql`, then `supabase/onboarding_notifications.sql`, then `supabase/enforce_single_admin.sql` in the Supabase SQL Editor.
-- **Existing database:** Run `supabase/upgrade_existing.sql`, then `supabase/onboarding_notifications.sql`, then `supabase/enforce_single_admin.sql` in the Supabase SQL Editor to add notification preferences, delivery tracking, WhatsApp consent timestamps, `admin_notification_overview()`, and single-admin enforcement.
+- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql` and `bill_amount_rules.sql` from `supabase/` in the Supabase SQL Editor, in this order.
+- **Existing database:** Run `upgrade_existing.sql`, then the same five files after it. `security_hardening.sql` comes after the others, and `bill_amount_rules.sql` always comes last.
+- **Testing mode:** Run `testing_mode.sql` after all of the above. It gives expenses and settlements a `simulated` mark that the app cannot change. `TEST_MODE` in `src/utils/testing.ts` removes every payment link and UPI ID from the app.
+- **Bill amounts:** A bill must be more than ₹1 with at most two decimals, and there is no business maximum. The rule is in `src/utils/bill.ts` (form and server) and `supabase/bill_amount_rules.sql` (database). Run the SQL file before deploying the matching app version, otherwise bills above ₹1 crore are refused by the old database limit.
 
 ### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)
 
@@ -409,7 +400,7 @@ The app and API proxy start on `http://localhost:3000`.
 ```bash
 npm run lint
 npm run build
-npx --yes tsx --test src/utils/ledger.test.ts src/utils/plus.test.ts src/utils/onboarding.test.ts src/utils/adminAuth.test.ts src/utils/navigation.test.ts src/utils/legal.test.ts
+npm test
 ```
 
 ---
@@ -422,7 +413,7 @@ Evenly is built around clear, transparent handling of shared expense records, ag
 - **Mandatory Signup Consent & 18+ Eligibility:** All signup flows display an initially unchecked, mandatory checkbox immediately above the create-account/continue button: *"I confirm that I am at least 18 years old and agree to Evenly’s Terms of Use and Privacy Policy."* Submission is blocked unless accepted. Returning users who already accepted the active version are not prompted repeatedly.
 - **Dedicated Consent Gate (OAuth & Policy Updates):** Signed-in accounts missing a current consent record or holding an outdated policy version are routed to a focused consent gate before accessing protected application screens.
 - **Versioned Consent Storage & RLS:** Run `supabase/legal_consent_migration.sql` in the Supabase SQL Editor (idempotent; safe to re-run). It creates `public.user_consents` with a unique `(user_id, terms_version, privacy_version)` index, strict Row Level Security (`auth.uid() = user_id` for reads/inserts; updates/deletes blocked from client roles), the authenticated `record_user_consent()` and `get_my_latest_consent()` RPCs, and the `init_consent_from_signup()` trigger on `auth.users` so consent is recorded only when account creation succeeds.
-- **Payment Verification Limitations:** Evenly never processes, holds, transfers, or guarantees payments. UPI links only open the user's chosen payment app—users should always verify incoming money directly in their bank or UPI app before confirming a settlement.
+- **Payment Verification Limitations:** Evenly never processes, holds, transfers, or guarantees payments. During the pilot there are no payment links and no UPI IDs in the app, and every settlement is simulated.
 - **AI Transparency:** AI features process limited expense context (with email addresses, UPI IDs, and phone numbers stripped via `redactPii()` on balance summaries) to assist with summaries, parsing, and reminders. Users should always review AI suggestions before sharing or confirming balances.
 - **Account Deletion:** Settings → **Account & Privacy** provides a confirmation dialog explaining that personal profile details are removed while shared group records may remain visible in anonymised form (`Former member`) for other group members. `POST /api/account/delete` executes `erase_me()` under the authenticated user's JWT and permanently removes the Supabase Auth login record when the optional server-only `SUPABASE_SERVICE_ROLE_KEY` is configured; if that secret is absent, it honestly reports profile erasure/anonymisation and provides a direct support request email (`neha.r.connect@gmail.com`).
 - **Environment Variables (names only — never store secret values in client code):**
@@ -432,13 +423,26 @@ Evenly is built around clear, transparent handling of shared expense records, ag
 
 ---
 
-## Security & Privacy
+## Security and Testing
 
-- **Server-side API protection:** `/api/ai/*`, `/api/consent`, and `/api/account/delete` enforce Supabase JWT verification (`401` when unauthenticated), same-origin / `APP_URL` CSRF checks (`403` on spoofed origins), recursive prototype-pollution key rejection (`400`), bounded rate limiting, and JPEG/PNG/WebP magic-byte image validation on receipt scans.
-- **Hardened HTTP headers:** Express applies Content-Security-Policy (iframe-compatible), production HSTS, `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: no-store` on API responses; Vite builds disable production sourcemaps.
-- **Privacy before AI prompts:** `redactPii()` strips email addresses, UPI IDs, and phone numbers before forwarding expense summaries to Gemini.
-- **Row-Level Security:** All 17 PostgreSQL tables in `supabase/schema.sql` enable RLS, and admin access is restricted exclusively to Neha R (`neha.r.connect@gmail.com`) via `supabase/enforce_single_admin.sql`, `admin_allowlist`, `is_admin()`, and server-verified email confirmation.
-- **Known pending items:** Live authenticated multi-user RLS tests await running `supabase/upgrade_existing.sql`, `supabase/onboarding_notifications.sql`, and `supabase/enforce_single_admin.sql` in the Supabase SQL Editor. In-app `JoinRequestsBanner` accept/decline controls in `src/components/screens/HomeScreen.tsx` currently show flash confirmations rather than invoking the backend `answer_request` / `block_request` RPCs. See `EVENLY_SECURITY_AUDIT.md` for full details.
+Checked on 31 December 2026 on a local copy with invented people. Details and limits are in [EVENLY_SECURITY_AUDIT.md](EVENLY_SECURITY_AUDIT.md). The database points need `supabase/security_hardening.sql` to be installed.
+
+- **Sign-in:** email codes expire and work once; the AI, consent and account deletion routes refuse requests without a valid session.
+- **Row-level security:** on for every table. Outsiders and visitors read nothing; people who left a group lose access.
+- **Groups:** only the creator lets people in, renames, invites or deletes. Nobody can change a joined friend's name or UPI ID.
+- **Expenses:** amounts, shares, dates and people are checked in the database, and a repeated request counts once.
+- **Settlement:** only the receiver confirms, once, and a payment cannot be more than what is owed.
+- **AI privacy:** emails, UPI IDs and phone numbers are removed before a request goes to the AI provider. Names, group names, amounts and the expenses of the group in question are sent.
+- **Limits of the prototype:** Evenly moves no money and cannot check that a UPI payment arrived. Evenly Plus charges nothing.
+
+| Tests | Command | Result |
+| --- | --- | --- |
+| Unit | `npm test` | 108 of 108 |
+| Assistant, with a stand-in AI model ([report](EVENLY_ASSISTANT_AUDIT.md)) | `npm run test:assistant` | 82 of 82 |
+| Database, sign-in, server | `npm run test:stack up existing`, then `npm run test:security` | 131 of 131 |
+| Browser journey with four people | `npm run build`, then `npm run test:e2e` | 13 of 13 |
+
+The last two need Docker and Postgres and never touch a real project. Run them again after `npm run test:stack up fresh`, and stop with `npm run test:stack down`.
 
 ---
 
@@ -446,8 +450,6 @@ Evenly is built around clear, transparent handling of shared expense records, ag
 
 All items below are **future scope** and not yet implemented in production:
 
-- **Wire live join-request actions** — Connect `JoinRequestsBanner` accept/decline buttons to `answer_request` and `block_request` Supabase RPCs.
-- **Live multi-user E2E test suite** — Run automated Playwright + Supabase auth/RLS verification after applying `supabase/upgrade_existing.sql`.
 - **CSV / PDF expense exports** — Let users export group histories and itemized summaries cleanly.
 - **Push notifications & scheduled nudges** — Opt-in Web Push reminders synced with the 7-day settlement cycle.
 - **Production payment-link & billing integration** — Evaluate real subscription billing only after validating willingness to pay.

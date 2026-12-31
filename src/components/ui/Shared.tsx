@@ -20,10 +20,10 @@ import {
   fmtExpenseDate,
   peopleCount,
   plural,
-  upiUrl,
   waPhone,
 } from '../../utils/format';
 import { calc, DAY, dueWhen, fmt, live, lots, remainingToPay, toPaise } from '../../utils/ledger';
+import { SIMULATE_ASK, SIMULATED } from '../../utils/testing';
 import { Avatar } from './Avatar';
 import { AnimatedList, FocusIn, SpotlightCard, StarBorder } from './MotionBits';
 
@@ -729,7 +729,7 @@ export function HowWorkedOut({ group, otherId }: { group: Group; otherId: string
               return (
                 <tr key={s.id}>
                   <td>
-                    {youPaid ? 'You paid' : `${name} paid`} <span className="muted">({fmtDate(s.confirmedAt || s.at)})</span>
+                    {youPaid ? 'You settled' : `${name} settled`} <span className="muted">(simulated, {fmtDate(s.confirmedAt || s.at)})</span>
                   </td>
                   <td className={youPaid ? 'pos' : 'owe'}>
                     {youPaid ? '+' : '−'}
@@ -970,8 +970,8 @@ export function BalanceRow({
       {inClaims.map((s) => (
         <div key={s.id} className="pend">
           <div>
-            <strong>{other.name} marked {fmt(s.amount)} as paid</strong>
-            <div className="small">Confirm once it reaches your bank or UPI.</div>
+            <strong>{other.name} simulated a settlement of {fmt(s.amount)}</strong>
+            <div className="small">No real money moved. Confirm to update both balances.</div>
           </div>
           <div className="acts">
             <button
@@ -979,7 +979,7 @@ export function BalanceRow({
               className="btn sm"
               onClick={() => confirmSettlement(group.id, s.id)}
             >
-              Yes, received
+              Confirm settlement
             </button>
             <button
               type="button"
@@ -999,7 +999,7 @@ export function BalanceRow({
         <div key={s.id} className="pend">
           <div>
             <strong>Waiting for {other.name} to confirm {fmt(s.amount)}</strong>
-            <div className="small">Marked paid {fmtDate(s.at)}.</div>
+            <div className="small">{SIMULATED} · {fmtDate(s.at)}</div>
           </div>
           <div className="acts">
             <button
@@ -1020,7 +1020,7 @@ export function BalanceRow({
             <input
               type="text"
               value={note}
-              placeholder="e.g. Nothing on GPay yet"
+              placeholder="e.g. The amount looks wrong"
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
@@ -1044,40 +1044,22 @@ export function BalanceRow({
       ) : null}
 
       <div className="acts">
-        {remainingToPayPaise > 0 ? (() => {
-          const safeUpiHref = other.upi
-            ? upiUrl(other.upi, other.name, remainingToPayPaise, `Evenly - ${group.name}`)
-            : '';
-          return (
-            <>
-              {safeUpiHref ? (
-                <a
-                  className="btn sm"
-                  href={safeUpiHref}
-                >
-                  Pay via UPI
-                </a>
-              ) : null}
-              {other.upi && !safeUpiHref ? (
-                <CopyButton text={other.upi} label="Copy UPI ID" className="btn ghost sm" />
-              ) : null}
-              <button
-                type="button"
-                className={safeUpiHref ? 'btn ghost sm' : 'btn sm'}
-                onClick={() => setPanel(panel === 'pay' ? null : 'pay')}
-              >
-                Mark as paid
-              </button>
-            </>
-          );
-        })() : pair.net > 0 ? (
+        {remainingToPayPaise > 0 ? (
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setPanel(panel === 'pay' ? null : 'pay')}
+          >
+            Simulate Settlement
+          </button>
+        ) : pair.net > 0 ? (
           <>
             <button
               type="button"
               className="btn sm"
               onClick={() => setPanel(panel === 'receive' ? null : 'receive')}
             >
-              Record money received
+              Record simulated settlement
             </button>
             <button
               type="button"
@@ -1101,22 +1083,16 @@ export function BalanceRow({
 
       {panel === 'pay' && remainingToPayPaise > 0 ? (
         <div className="panel">
-          {other.upi ? (
-            <div className="line small">
-              <span className="muted">Pay to UPI: <strong>{other.upi}</strong></span>
-              <CopyButton text={other.upi} label="Copy UPI" />
-            </div>
-          ) : null}
           {pair.outClaim > 0 ? (
             <p className="small muted">
               Note: {fmt(pair.outClaim)} is already waiting for {other.name}’s confirmation.
             </p>
           ) : null}
           <p className="small muted">
-            Evenly never holds or transfers money. Pay outside Evenly first, then mark it paid so {other.name} can confirm.
+            {SIMULATE_ASK}
           </p>
           <div className="field">
-            <label>How much did you pay {other.name}? (₹)</label>
+            <label>Amount to settle with {other.name} (₹)</label>
             <input
               type="number"
               inputMode="decimal"
@@ -1134,7 +1110,7 @@ export function BalanceRow({
                 setPanel(null);
               }}
             >
-              Confirm I paid {toPaise(amt) ? fmt(toPaise(amt)) : ''}
+              Yes, simulate {toPaise(amt) ? fmt(toPaise(amt)) : ''}
             </button>
             <button type="button" className="btn ghost sm" onClick={() => setPanel(null)}>
               Cancel
@@ -1145,8 +1121,9 @@ export function BalanceRow({
 
       {panel === 'receive' ? (
         <div className="panel">
+          <p className="small muted">{SIMULATE_ASK}</p>
           <div className="field">
-            <label>How much did {other.name} pay you? (₹)</label>
+            <label>Amount {other.name} settles with you (₹)</label>
             <input
               type="number"
               inputMode="decimal"
@@ -1164,7 +1141,7 @@ export function BalanceRow({
                 setPanel(null);
               }}
             >
-              Record {toPaise(amt) ? fmt(toPaise(amt)) : ''}
+              Yes, record {toPaise(amt) ? fmt(toPaise(amt)) : ''}
             </button>
             <button type="button" className="btn ghost sm" onClick={() => setPanel(null)}>
               Cancel
@@ -1175,12 +1152,6 @@ export function BalanceRow({
 
       {open ? (
         <div className="stack" style={{ gap: 10 }}>
-          {other.upi ? (
-            <div className="panel line small">
-              <span className="muted">UPI ID: {other.upi}</span>
-              <CopyButton text={other.upi} label="Copy UPI" />
-            </div>
-          ) : null}
           {other.phone && waPhone(other.phone) ? (
             <div className="small muted">WhatsApp: +{waPhone(other.phone)}</div>
           ) : null}
@@ -1193,7 +1164,7 @@ export function BalanceRow({
               className="link small"
               onClick={() => undoConfirmation(group.id, s.id)}
             >
-              Not received after all ({fmt(s.amount)})
+              Take back confirmation ({fmt(s.amount)})
             </button>
           ))}
         </div>

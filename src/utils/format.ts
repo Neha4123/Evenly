@@ -1,4 +1,5 @@
 import { PREF_FIXED, PREF_GROUPS, PREF_LABELS } from './constants';
+import { TEST_MODE } from './testing';
 
 export function secureRandomInt(max: number): number {
   if (!Number.isInteger(max) || max <= 0) return 0;
@@ -147,11 +148,14 @@ export function waShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(safeText)}`;
 }
 
-export function upiUrl(upi: string, name: string, amountPaise: number, note: string): string {
+/** Never gives a payment link while testing, whoever asks. */
+export function upiUrl(upi: string, name: string, amountPaise: number, note: string, testing = TEST_MODE): string {
+  if (testing) return '';
   const cleanUpi = String(upi || '').trim();
   if (!cleanUpi || checkUpi(cleanUpi)) return '';
-  if (!Number.isFinite(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) return '';
-  const amt = (Math.round(amountPaise) / 100).toFixed(2).replace(/\.00$/, '');
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return '';
+  const dec = amountPaise % 100;
+  const amt = String((amountPaise - dec) / 100) + (dec ? `.${String(dec).padStart(2, '0')}` : '');
   const safeName = sanitizeText(name, 80) || 'Friend';
   const safeNote = sanitizeText(note, 80) || 'Evenly settlement';
   return `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(safeName)}&am=${amt}&cu=INR&tn=${encodeURIComponent(safeNote)}`;
