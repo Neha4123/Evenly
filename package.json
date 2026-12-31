@@ -9,7 +9,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/utils/*.test.ts",
+    "test:stack": "bash tests/security/stack.sh",
+    "test:security": "tsx --test tests/security/*.test.ts",
+    "test:e2e": "tsx --test tests/e2e/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
