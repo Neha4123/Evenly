@@ -1,5 +1,5 @@
 -- Evenly: database integrity
--- Run this LAST in the Supabase SQL Editor, after security_hardening.sql and bill_amount_rules.sql. Safe to run more than once.
+-- Run this in the Supabase SQL Editor after security_hardening.sql and bill_amount_rules.sql; only testing_mode.sql comes later. Safe to run more than once.
 -- Run it again whenever any other file in this folder has been run again, because those files put older versions back.
 -- Works for both kinds of project: a new one (schema.sql) and an older one (upgrade_existing.sql).
 --

@@ -107,7 +107,7 @@ export function HomeScreen() {
     if (claim) {
       return {
         label: 'Waiting for your confirmation',
-        body: `${claim.p.name} marked ${fmt(claim.p.inClaim)} as paid in ${claim.g.name}. Confirm once you see it in your bank or UPI app.`,
+        body: `${claim.p.name} simulated a settlement of ${fmt(claim.p.inClaim)} in ${claim.g.name}. Confirm it to update both balances. No real money is involved.`,
         cta: 'Review & confirm',
         onClick: () => openGroup(claim.g.id),
       };
@@ -117,7 +117,7 @@ export function HomeScreen() {
       return {
         label: 'Past 7-day settlement window',
         body: `You owe ${payLate.p.name} ${fmt(Math.abs(payLate.p.net))} in ${payLate.g.name} (started ${payLate.p.days} days ago).`,
-        cta: 'Pay & mark settled',
+        cta: 'Simulate Settlement',
         onClick: () => openGroup(payLate.g.id),
       };
     }

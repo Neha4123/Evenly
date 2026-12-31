@@ -1,3 +1,4 @@
+import { TEST_MODE } from './testing';
 import type {
   AlertItem,
   ClosedLot,
@@ -497,7 +498,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.from,
           at: s.at,
           g: g.id,
-          text: `${nameOf(s.from)} marked ${fmt(s.amount)} as paid in ${g.name}. Confirm once it reaches you.`,
+          text: `${nameOf(s.from)} simulated a settlement of ${fmt(s.amount)} in ${g.name}. Confirm it to update your balance. No real money is involved.`,
         });
       }
       if (s.status === 'confirmed' && s.from === me && s.confirmedAt && now - s.confirmedAt < 14 * DAY) {
@@ -507,7 +508,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.confirmedAt,
           g: g.id,
-          text: `${nameOf(s.to)} confirmed your payment of ${fmt(s.amount)} in ${g.name}.`,
+          text: `${nameOf(s.to)} confirmed your simulated settlement of ${fmt(s.amount)} in ${g.name}.`,
         });
       }
       if (s.undoneAt && s.from === me && now - s.undoneAt < 14 * DAY) {
@@ -517,7 +518,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.undoneAt,
           g: g.id,
-          text: `${nameOf(s.to)} took back a confirmation of ${fmt(s.amount)} in ${g.name}. It was a mistake, so it does not count as received.`,
+          text: `${nameOf(s.to)} took back the confirmation of your simulated ${fmt(s.amount)} settlement in ${g.name}. It no longer counts.`,
         });
       } else if (s.status === 'rejected' && s.from === me && s.rejectedAt && now - s.rejectedAt < 14 * DAY) {
         out.push({
@@ -526,7 +527,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.rejectedAt,
           g: g.id,
-          text: `${nameOf(s.to)} has not received your ${fmt(s.amount)} in ${g.name} yet.${s.note ? ` Note: “${s.note}”` : ''}`,
+          text: `${nameOf(s.to)} did not confirm your simulated settlement of ${fmt(s.amount)} in ${g.name}.${s.note ? ` Note: “${s.note}”` : ''}`,
         });
       }
     });
@@ -578,7 +579,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: l.m,
           at: l.at,
           g: g.id,
-          text: `${msg.replace('They is', 'They are')} in ${g.name}${l.what === 'upi' ? '. Check it before you pay.' : '.'}`,
+          text: `${msg.replace('They is', 'They are')} in ${g.name}${l.what === 'upi' && !TEST_MODE ? '. Check it before you pay.' : '.'}`,
         });
       }
     });

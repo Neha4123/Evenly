@@ -259,6 +259,8 @@ _The settings of the live project are left out here, because this repository is 
 | Browser journey | 15 pass | Not run |
 | Unit tests, type check, build | 58 pass, clean, built | same code |
 
+After the simulated payments version was merged in, everything was run again: 138 security tests on both setups, the same database results as above, 17 browser journey steps and 118 unit tests, none failing. Postgres 17 was not run again.
+
 **Not run or blocked**
 
 | What | Why |

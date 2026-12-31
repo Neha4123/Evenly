@@ -435,6 +435,10 @@
   font-weight:700;
 }
 
+/* Test mode label: stays in view on every screen and lets taps through */
+.testbar{position:sticky;top:6px;z-index:5;display:flex;justify-content:center;margin:8px 0 0;pointer-events:none}
+.testbar span{background:var(--wait-bg);color:var(--wait);border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:600;box-shadow:var(--shadow)}
+
 /* Cursor-following background glow */
 :root{
   --cursor-glow-bg:radial-gradient(circle, rgba(23, 107, 80, 0.42) 0%, rgba(23, 107, 80, 0.24) 30%, rgba(23, 107, 80, 0.09) 56%, transparent 76%);
@@ -539,3 +543,5 @@
 }
 
 
+/* Newest answer and the question box stay above the floating menu bar */
+.threadend{height:0;margin-top:-14px;scroll-margin-bottom:calc(100px + env(safe-area-inset-bottom,0px))}

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Bell, FileText, Lock, LogOut, Mail, Trash2 } from 'lucide-react';
+import { TEST_MODE } from '../../utils/testing';
 import {
   deleteMyAccount,
   dropUiOverlay,
@@ -33,7 +34,7 @@ import { Card, FieldError, Icon, Modal, ProfileBack, SectionTitle, Title } from 
 
 const PREF_DESC: Record<string, string> = {
   expense: 'When someone adds, edits, or cancels a bill',
-  confirm: 'When a payment is marked, confirmed, or disputed',
+  confirm: 'When a settlement is simulated, confirmed, or turned down',
   reminder: 'Gentle pings on open balances after 3 days',
   deadline: 'Approaching and past 7-day reminders',
   invite: 'When friends join your group or ask to join',
@@ -172,16 +173,18 @@ export function SettingsScreen() {
             <label htmlFor="prof-name">Your name</label>
             <input id="prof-name" type="text" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className="field">
-            <label htmlFor="prof-upi">UPI ID</label>
-            <input
-              id="prof-upi"
-              type="text"
-              value={upi}
-              placeholder="name@bank"
-              onChange={(e) => setUpi(e.target.value)}
-            />
-          </div>
+          {TEST_MODE ? null : (
+            <div className="field">
+              <label htmlFor="prof-upi">UPI ID</label>
+              <input
+                id="prof-upi"
+                type="text"
+                value={upi}
+                placeholder="name@bank"
+                onChange={(e) => setUpi(e.target.value)}
+              />
+            </div>
+          )}
           <div className="field">
             <label htmlFor="prof-phone">WhatsApp number (optional)</label>
             <input

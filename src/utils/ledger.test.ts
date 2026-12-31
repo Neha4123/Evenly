@@ -179,10 +179,10 @@ describe('Evenly ledger & math', () => {
     assert.equal(waUrl('invalid', 'Hi'), '');
     assert.ok(waUrl('9876543210', 'Hi').startsWith('https://wa.me/919876543210?text='));
 
-    assert.equal(upiUrl('bad-upi', 'Asha', 1000, 'Goa'), '');
-    assert.equal(upiUrl('asha@bank', 'Asha', -100, 'Goa'), '');
-    assert.equal(upiUrl('asha@bank', 'Asha', 0, 'Goa'), '');
-    const safeUpi = upiUrl('asha@bank', 'Asha\nTest', 12550, 'Evenly\x00Trip');
+    assert.equal(upiUrl('bad-upi', 'Asha', 1000, 'Goa', false), '');
+    assert.equal(upiUrl('asha@bank', 'Asha', -100, 'Goa', false), '');
+    assert.equal(upiUrl('asha@bank', 'Asha', 0, 'Goa', false), '');
+    const safeUpi = upiUrl('asha@bank', 'Asha\nTest', 12550, 'Evenly\x00Trip', false);
     assert.ok(safeUpi.startsWith('upi://pay?pa=asha%40bank&pn=Asha%20Test&am=125.50&cu=INR'));
 
     assert.equal(isValidEmail('neha.r.connect@gmail.com'), true);

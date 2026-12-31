@@ -56,6 +56,7 @@ if [ "$KIND" = existing ]; then
 else FILES="schema onboarding_notifications legal_consent_migration enforce_single_admin"; fi
 [ -n "${SKIP_HARDENING:-}" ] || FILES="$FILES security_hardening bill_amount_rules"
 [ -n "${SKIP_HARDENING:-}${SKIP_INTEGRITY:-}" ] || FILES="$FILES database_integrity"
+FILES="$FILES testing_mode"
 for f in $FILES; do load "supabase/$f.sql" || { echo "FAILED: supabase/$f.sql"; [ -n "${KEEP_GOING:-}" ] || exit 1; }; done
 
 [ -f "$RUN/cert.pem" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$RUN/key.pem" -out "$RUN/cert.pem" 2>/dev/null
