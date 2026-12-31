@@ -84,7 +84,9 @@ describe('Adding and inviting people', () => {
     const digits = await mailCode(mail); await K.waitForTimeout(400);
     for (let i = 0; i < 6; i++) await K.getByLabel(`Digit ${i + 1} of 6`).fill(digits[i]);
     await K.locator('button[type=submit]').click(); await K.getByRole('button', { name: 'Continue', exact: true }).click();
-    await K.getByRole('button', { name: 'Skip & join invited group' }).click(); await K.getByRole('button', { name: 'Ask to join' }).click(); await K.getByText('Request sent!').waitFor();
+    await K.getByRole('button', { name: 'Skip & join invited group' }).click(); const askIn = K.getByRole('button', { name: 'Ask to join' }); await askIn.waitFor(); await shot(K, 'invited-first');
+    const box = (await askIn.boundingBox())!; assert.ok(box.y + box.height < 680, 'Ask to join is hidden until the person scrolls');
+    await askIn.click(); await K.getByText('Request sent!').waitFor();
   });
   it('INV-05 Kabir takes the place already made for them, and is not listed twice', async () => {
     await A.goto(`${SITE}/`); const who = A.getByLabel('Who is this?'); await who.waitFor(); await shot(A, 'who-is-this');

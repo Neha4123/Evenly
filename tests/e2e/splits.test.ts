@@ -71,6 +71,22 @@ describe('Splits, corrections and an ended session', () => {
     await until('declined', () => !['claimed', 'confirmed'].includes(sql(`select status from settlements where group_id='${gid}'`)));
     await open(B, `/groups/${gid}`); await B.getByText(/₹583\.3[34]/).first().waitFor(); await B.getByRole('button', { name: 'Mark as paid', exact: true }).first().waitFor();
   });
+  it('SPL-10 a bill only its payer shares says so while adding and in the list, and can be split later', async () => {
+    const hint = A.getByText('Only you are part of this, so nobody will owe anything.');
+    await open(A, `/groups/${gid}/add`); await A.fill('#exp-desc', 'Shoes'); await A.getByLabel('Total amount in rupees').fill('670');
+    assert.equal(await hint.count(), 0);
+    const others = A.locator('.faces button[aria-checked=true]').filter({ hasText: 'Friend' });
+    while (await others.count()) await others.first().click();
+    await hint.waitFor(); if (process.env.SHOTS) await hint.scrollIntoViewIfNeeded().then(() => A.screenshot({ path: `${process.env.SHOTS}/only-you.png` }));
+    await A.locator('.savebar button').click(); await until('Shoes', () => count('Shoes') === '1'); assert.equal(parts('Shoes'), '67000');
+    await open(A, `/groups/${gid}`); const row = A.getByRole('button', { name: 'View Shoes' });
+    await row.getByText('Only your share').waitFor(); assert.equal(await A.getByText('Not involved').count(), 0);
+    if (process.env.SHOTS) await row.scrollIntoViewIfNeeded().then(() => A.screenshot({ path: `${process.env.SHOTS}/only-your-share.png` }));
+    await row.click(); await A.getByRole('button', { name: 'Edit this expense' }).click(); await hint.waitFor();
+    await A.locator('.faces button').filter({ hasText: 'Friend 1' }).click(); assert.equal(await hint.count(), 0);
+    await A.locator('.savebar button').click(); await until('the split', () => parts('Shoes') === '33500,33500');
+    sql(`delete from expenses where group_id='${gid}' and description='Shoes'`);
+  });
   it('SPL-07 Back closes one page at a time and a refresh keeps the page', async () => {
     await open(A, '/groups'); await A.getByText('Flat').first().click(); await A.waitForURL(`**/groups/${gid}`); await A.reload(); await A.getByText('Wifi').first().waitFor();
     await A.goBack(); await A.waitForURL('**/groups'); await A.getByText('Flat').first().waitFor();
