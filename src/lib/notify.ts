@@ -17,6 +17,8 @@ export function prepareSound(): () => void {
   if (typeof window === 'undefined') return () => {};
   const events = ['pointerdown', 'keydown'] as const;
   events.forEach((e) => window.addEventListener(e, wakeAudio, { passive: true }));
+  // Someone who just signed in has already tapped, before this was listening.
+  if (navigator.userActivation?.hasBeenActive) wakeAudio();
   return () => events.forEach((e) => window.removeEventListener(e, wakeAudio));
 }
 

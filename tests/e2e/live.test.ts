@@ -16,9 +16,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Signs in through the page. Every sound and device notification is counted, not just assumed. */
 async function person(u: User, name: string, permission = 'default') {
-  sql(`insert into private_docs (user_id, doc_id, data) values ('${u.id}', 'profile', '{"name":"${name}","onboarded":true,"plusPop":${Date.now()}}') on conflict do nothing`);
+  sql(`insert into private_docs (user_id, doc_id, data) values ('${u.id}', 'profile', '{"name":"${name}","onboarded":true}') on conflict do nothing`);
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   await ctx.addInitScript('globalThis.__name = (f) => f'); // a helper the test compiler adds
+  // The daily offer of Plus would cover the page.
+  await ctx.addInitScript((id) => { const d = new Date(); localStorage.setItem(`evenly_plus_daily_pop_v1:${id}`, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); }, u.id);
   await ctx.addInitScript((perm) => {
     const w = window as any;
     w.notes = 0; w.shown = []; w.asked = 0;
