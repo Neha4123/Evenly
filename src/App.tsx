@@ -42,6 +42,7 @@ import {
   useStore,
 } from './store/evenlyStore';
 import { BELL_PATH, NAV_ITEMS, SPARK_PATH } from './utils/constants';
+import { countUsage } from './lib/usage';
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -53,6 +54,9 @@ class ErrorBoundary extends React.Component<
   }
   static getDerivedStateFromError() {
     return { hasError: true };
+  }
+  componentDidCatch() {
+    countUsage('app_error');
   }
   render() {
     if (this.state.hasError) {
@@ -71,6 +75,8 @@ class ErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+window.addEventListener('error', () => countUsage('app_error'));
 
 function EvenlyShell() {
   const {

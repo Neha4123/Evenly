@@ -3,6 +3,7 @@ import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   effectiveIsAdmin,
   fetchAdminNotificationOverview,
+  fetchPilotNumbers,
   fetchScoreboardTotals,
   navTo,
   retryNotificationEvent,
@@ -10,6 +11,8 @@ import {
 } from '../../store/evenlyStore';
 import { fmtTimeAgo, pct } from '../../utils/format';
 import { fmt, metrics } from '../../utils/ledger';
+import type { PilotNumbers } from '../../types/evenly';
+import { categoryLabel } from '../../utils/categories';
 import { SpotlightCard } from '../ui/MotionBits';
 import { Card, FieldError, ProfileBack, SectionTitle, Title } from '../ui/Shared';
 
@@ -21,10 +24,59 @@ function statusChipClass(status: string): string {
   return 'plain';
 }
 
+const share = (part: number, whole: number) => (whole ? `${part} of ${whole} (${pct(part / whole)})` : '—');
+
+/** Everyone in the pilot, administrators included. Totals only, never who. */
+function PilotCard({ p }: { p: PilotNumbers }) {
+  const used = (kind: string) => p.usage[kind] || 0;
+  const asked = used('ai_answer') + used('ai_failed');
+  const rows: Array<[string, string | number]> = [
+    ['Registered users', p.users],
+    ['New users, last 7 days', p.new_users],
+    ['Active users, last 7 days', p.active_users],
+    ['Activated: shared a bill with a friend', share(p.activated_users, p.users)],
+    ['Groups created', p.groups],
+    ['Invitations copied or shared', p.invites_shared],
+    ['Requests to join, accepted', share(p.join_accepted, p.join_requests)],
+    ['Expenses', p.expenses],
+    ['Expense value', fmt(p.expense_value)],
+    ['Payments waiting for confirmation', p.settlements_pending],
+    ['Payments confirmed', p.settlements_done],
+    ['Average days to settle', p.settlement_days ?? '—'],
+    ['Settled within 7 days', share(p.settled_within7, p.settlements_done)],
+    ['Reminders, all and last 7 days', `${p.reminders} and ${p.reminders_week}`],
+    ['Live notifications opened', share(used('note_opened'), used('note_shown'))],
+    ['Assistant questions answered by AI', share(used('ai_answer'), asked)],
+    ['Changes that could not be saved', used('save_failed')],
+    ['App errors', used('app_error')],
+  ];
+  const top = Object.entries(p.categories).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return (
+    <Card className="stack">
+      <SectionTitle>Everyone in numbers</SectionTitle>
+      <p className="small muted">Totals for everyone, including your own test accounts.</p>
+      <table className="table">
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label}>
+              <td className="muted">{label}</td>
+              <td>{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {top.length ? (
+        <p className="small muted">Top categories: {top.map(([id, n]) => `${categoryLabel(id)} ${n}`).join(', ')}</p>
+      ) : null}
+    </Card>
+  );
+}
+
 export function AnalyticsScreen() {
   const { data, scoreboard, notificationOverview, userId } = useStore();
   const isAdmin = effectiveIsAdmin();
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [pilot, setPilot] = useState<PilotNumbers | null>(null);
   const [retryMsg, setRetryMsg] = useState('');
   const [retryErr, setRetryErr] = useState('');
 
@@ -32,6 +84,7 @@ export function AnalyticsScreen() {
     if (isAdmin && isSupabaseConfigured) {
       void fetchScoreboardTotals();
       void fetchAdminNotificationOverview();
+      void fetchPilotNumbers().then(setPilot);
     }
   }, [isAdmin]);
 
@@ -94,6 +147,8 @@ export function AnalyticsScreen() {
           <span className="small muted">2+ active days</span>
         </SpotlightCard>
       </div>
+
+      {pilot ? <PilotCard p={pilot} /> : null}
 
       <Card className="stack">
         <SectionTitle>How it is going</SectionTitle>

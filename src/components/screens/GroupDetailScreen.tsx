@@ -22,6 +22,7 @@ import {
   ExpenseList,
   SectionTitle,
   Title,
+  GroupPicture,
 } from '../ui/Shared';
 
 const settledAt = (s: Settlement) => s.confirmedAt || s.rejectedAt || s.at;
@@ -102,7 +103,10 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         </div>
       </div>
 
-      <Title text={group.name} />
+      <div className="who2" style={{ alignItems: 'center' }}>
+        <GroupPicture group={group} size="" />
+        <Title text={group.name} />
+      </div>
 
       {adding ? (
         <Card className="stack">

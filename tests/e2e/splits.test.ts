@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, describe, it } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
-import { makeGroup, makeUser, PASSWORD, sql, type User } from '../security/helpers';
+import { makeGroup, makeUser, PASSWORD, signIn, sql, type User } from '../security/helpers';
 
 const SITE = 'http://localhost:3102';
 const RUN = process.env.STACK_DIR || '/tmp/evenly-stack';
-let browser: Browser, server: ChildProcess, a: User, b: User, c: User, A: Page, B: Page, gid = '';
+let browser: Browser, server: ChildProcess, a: User, b: User, c: User, A: Page, B: Page, C: Page, gid = '';
 const problems: string[] = [];
 
 async function person(u: User, name: string) {
@@ -44,7 +44,7 @@ before(async () => {
   browser = await chromium.launch();
   [a, b, c] = await Promise.all([makeUser('split-a'), makeUser('split-b'), makeUser('split-c')]);
   gid = (await makeGroup(a, [b, c], 'Flat')).gid;
-  [A, B] = await Promise.all([person(a, 'Asha'), person(b, 'Bala')]);
+  [A, B, C] = await Promise.all([person(a, 'Asha'), person(b, 'Bala'), person(c, 'Chitra')]);
 });
 after(async () => { await browser?.close(); server?.kill(); });
 
@@ -97,5 +97,29 @@ describe('Splits, corrections and an ended session', () => {
     await open(B, `/groups/${gid}`); await B.waitForTimeout(1500); const text = await B.locator('body').innerText();
     assert.ok(!/Wifi|Cook/.test(text), 'the group is still shown'); assert.match(text, /Sign in|Log in|Create account|Get started/i);
   });
-  it('SPL-09 no page errors', () => assert.deepEqual(problems, []));
+  it('SPL-09 a category and a group picture are saved, seen by the friend and kept after a refresh; a correction of the category leaves the money alone', async () => {
+    await A.goto(`${SITE}/groups/${gid}/add`); await A.fill('#exp-desc', 'Bus'); await A.getByLabel('Total amount in rupees').fill('90'); await A.selectOption('#exp-category', 'travel');
+    await A.locator('.savebar button').click(); const cat = () => sql(`select category from expense_labels l join expenses e on e.group_id=l.group_id and e.id=l.expense_id where e.group_id='${gid}' and e.description='Bus'`);
+    await until('the category', () => cat() === 'travel');
+    await open(C, `/groups/${gid}`); await C.getByText('Travel').first().waitFor();
+    await C.getByText('Bus', { exact: true }).first().click(); assert.equal(await C.getByRole('button', { name: 'Edit this expense' }).count(), 0);
+    await open(A, `/groups/${gid}`); await A.getByText('Bus', { exact: true }).first().click(); await A.getByRole('button', { name: 'Edit this expense' }).click(); assert.equal(await A.locator('#exp-category').inputValue(), 'travel');
+    await A.selectOption('#exp-category', 'fun'); await A.locator('.savebar button').click(); await until('the new category', () => cat() === 'fun'); assert.equal(parts('Bus'), '3000,3000,3000');
+    await open(A, `/groups/${gid}/members`); await A.getByRole('button', { name: 'Change group picture' }).click(); await A.getByRole('button', { name: 'Avatar 7', exact: true }).click();
+    await until('the picture', () => sql(`select k from group_pictures where group_id='${gid}'`) === '6');
+    await open(C, `/groups/${gid}/members`); assert.equal(await C.getByRole('button', { name: 'Change group picture' }).count(), 0);
+    if (process.env.SHOTS) for (const [n, path] of [['group', `/groups/${gid}`], ['add', `/groups/${gid}/add`], ['groups', '/groups']] as const) { await open(A, path); await A.screenshot({ path: `${process.env.SHOTS}/part3-${n}.png` }); }
+  });
+  it('SPL-10 a new group keeps the picture chosen while creating it', async () => {
+    await open(A, '/groups'); await A.fill('#grp-name', 'Trek'); await A.getByRole('button', { name: /Choose a group picture/ }).click(); await A.getByRole('button', { name: 'Avatar 3', exact: true }).click();
+    await A.getByRole('button', { name: 'Create group', exact: true }).click(); await until('the picture', () => sql(`select p.k from group_pictures p join groups g on g.id=p.group_id where g.name='Trek' and g.owner='${a.id}'`) === '2');
+  });
+  it('SPL-11 only the administrator sees the pilot numbers, and they match the records', async () => {
+    await open(A, '/profile/analytics'); assert.equal(await A.getByText('Everyone in numbers').count(), 0);
+    const boss = await makeUser('admin', { email: 'neha.r.connect@gmail.com' }).catch(() => signIn('neha.r.connect@gmail.com')); const M = await person(boss, 'Admin'); await open(M, '/profile'); await M.getByText('Product analytics').first().click();
+    await M.getByText('Everyone in numbers').waitFor(); const row = (name: string) => M.locator('tr', { hasText: name }).first().locator('td').last().innerText();
+    assert.equal(await row('Groups created'), sql('select count(*) from groups')); assert.equal(await row('Registered users'), sql('select count(*) from auth.users'));
+    if (process.env.SHOTS) await M.screenshot({ path: `${process.env.SHOTS}/part3-admin.png`, fullPage: true });
+  });
+  it('SPL-12 no page errors', () => assert.deepEqual(problems, []));
 });

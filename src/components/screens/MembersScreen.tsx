@@ -8,6 +8,7 @@ import {
   regenerateInvite,
   removeMember,
   renameGroup,
+  setGroupPicture,
   toggleInvite,
   updateMember,
   useStore,
@@ -15,12 +16,14 @@ import {
 import { formatCode, fmtDate, inviteText, waShareUrl } from '../../utils/format';
 import { TEST_MODE } from '../../utils/testing';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
+import { countUsage } from '../../lib/usage';
 import { AddPersonForm, WhatsAppInviteLink } from '../ui/InvitePeople';
-import { Card, CopyButton, FieldError, SectionTitle, Title } from '../ui/Shared';
+import { Card, CopyButton, FieldError, GroupPicture, SectionTitle, Title } from '../ui/Shared';
 
 export function MembersScreen({ groupId }: { groupId: string }) {
   const { data, userId } = useStore();
   const group = data.groups.find((g) => g.id === groupId);
+  const [pickPicture, setPickPicture] = useState(false);
   const [groupName, setGroupName] = useState(group?.name || '');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -75,6 +78,22 @@ export function MembersScreen({ groupId }: { groupId: string }) {
               Save
             </button>
           </div>
+          {pickPicture ? (
+            <AvatarPicker
+              value={group.pic ?? -1}
+              onPick={(k) => {
+                setGroupPicture(group.id, k);
+                setPickPicture(false);
+              }}
+            />
+          ) : (
+            <div className="who2" style={{ alignItems: 'center' }}>
+              <GroupPicture group={group} />
+              <button type="button" className="link small" onClick={() => setPickPicture(true)}>
+                Change group picture
+              </button>
+            </div>
+          )}
         </Card>
       ) : null}
 
@@ -219,11 +238,12 @@ export function MembersScreen({ groupId }: { groupId: string }) {
               {group.inviteUntil ? ` Expires ${fmtDate(group.inviteUntil)}.` : ''}
             </p>
             <div className="acts">
-              <CopyButton text={inviteLink} label="Copy invite link" className="btn sm" />
+              <CopyButton text={inviteLink} label="Copy invite link" className="btn sm" onCopied={() => countUsage('invite_shared')} />
               {waInviteHref ? (
                 <a
                   className="btn ghost sm"
                   href={waInviteHref}
+                  onClick={() => countUsage('invite_shared')}
                   target="_blank"
                   rel="noopener noreferrer"
                 >

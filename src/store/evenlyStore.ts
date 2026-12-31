@@ -15,6 +15,7 @@ import {
 } from '../lib/supabase';
 import { apiUrl } from '../lib/api';
 import type {
+  PilotNumbers,
   AdminNotificationOverview,
   DataState,
   Expense,
@@ -73,6 +74,7 @@ import { alerts, computeShares, DAY, fmt, itemShares, ledger, pairs, rupees } fr
 import { billPaiseError, parseBillAmount } from '../utils/bill';
 import { reminderPayLine } from '../utils/testing';
 import { chimeOnce, prepareSound, showOnDevice } from '../lib/notify';
+import { countUsage, setUsageReady } from '../lib/usage';
 import {
   applyNavSnapshot,
   isNavSnapshot,
@@ -110,7 +112,7 @@ import {
   type PlusDemoState,
   type PlusPlan,
 } from '../utils/plus';
-import { completeRow, diffGroup, fromRow, GROUP_SELECT, rebaseGroup, ROWS, stampVersions } from '../utils/sync';
+import { completeRow, diffGroup, diffLabels, fromRow, GROUP_SELECT, rebaseGroup, ROWS, stampVersions } from '../utils/sync';
 import {
   DEFAULT_INIT_TIMEOUT_MS,
   type InitStatus,
@@ -801,19 +803,33 @@ async function withFullHistory(row: any): Promise<any> {
   return row;
 }
 
+async function saveLabels(groupId: string, labels: NonNullable<ReturnType<typeof diffLabels>>): Promise<boolean> {
+  try {
+    const { error } = await supabase!.rpc('set_group_labels', {
+      p_group: groupId,
+      p_categories: labels.categories,
+      p_picture: labels.picture,
+    });
+    if (error) countUsage('save_failed');
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 async function syncGroupToSupabase(next: Group) {
   if (!supabase || !state.userId || state.samplePreviewActive) return;
   const prev = lastSyncedGroups[next.id];
   if (!prev) return;
   const ops = diffGroup(prev, next);
-  if (!ops.length) return;
+  const labels = diffLabels(prev, next);
+  if (!ops.length && !labels) return;
   state = { ...state, syncState: 'saving', syncError: '' };
   emit();
   try {
-    const { data: reply, error } = await supabase.rpc('change_group', {
-      p_group: next.id,
-      p_ops: ops,
-    });
+    const { data: reply, error } = ops.length
+      ? await supabase.rpc('change_group', { p_group: next.id, p_ops: ops })
+      : { data: null, error: null };
     if (error) {
       // Attempt conflict recovery by reloading remote and rebasing cleanly
       const { data: row } = await supabase
@@ -853,8 +869,18 @@ async function syncGroupToSupabase(next: Group) {
     }
     lastSyncedGroups[next.id] = clone(next);
     stampVersions(lastSyncedGroups[next.id], reply);
+    if (labels && !(await saveLabels(next.id, labels))) {
+      // The money part is saved. Only the category or picture is tried again with the next change.
+      const synced = lastSyncedGroups[next.id];
+      synced.pic = prev.pic;
+      synced.expenses.forEach((e) => {
+        if (labels.categories[e.id]) e.category = prev.expenses.find((x) => x.id === e.id)?.category;
+      });
+      setFlash(labels.picture != null ? 'The group picture could not be saved. Please try again.' : 'Saved, but without the category. Please try again.');
+    }
     state = { ...state, syncState: 'saved', syncError: '' };
   } catch {
+    countUsage('save_failed');
     state = {
       ...state,
       syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
@@ -1039,6 +1065,7 @@ function announceNew(list: ReturnType<typeof getAlerts>) {
   const fresh = list.filter((a) => !known.has(a.key) && !read[a.key]);
   list.forEach((a) => known.add(a.key));
   if (first || !fresh.length) return;
+  countUsage('note_shown');
   const [newest] = fresh;
   const muted = !prefOn(state.data.profile.prefs, 'sound');
   if (document.hidden && prefOn(state.data.profile.prefs, 'device')) {
@@ -1063,6 +1090,7 @@ export function openToast() {
   undoSnapshot = null;
   undoGroupId = null;
   state = { ...state, toast: null };
+  countUsage('note_opened');
   openAlerts();
   void refreshLive();
 }
@@ -1105,6 +1133,8 @@ function startLive(userId: string) {
   if (!supabase || typeof window === 'undefined' || liveUser === userId) return;
   stopLive();
   liveUser = userId;
+  setUsageReady(!state.samplePreviewActive);
+  countUsage('app_open');
   let soon: ReturnType<typeof setTimeout> | null = null;
   const check = () => {
     if (soon) clearTimeout(soon);
@@ -1135,6 +1165,7 @@ function startLive(userId: string) {
 }
 
 function stopLive() {
+  setUsageReady(false);
   stopLiveNow?.();
   stopLiveNow = null;
   liveUser = '';
@@ -1318,6 +1349,12 @@ async function hydrateSupabaseUser(
     };
   }
   emit();
+}
+
+export async function fetchPilotNumbers(): Promise<PilotNumbers | null> {
+  if (!supabase || !isAuthorizedAdmin()) return null;
+  const { data, error } = await supabase.rpc('admin_pilot_numbers');
+  return error ? null : (data as PilotNumbers);
 }
 
 export async function fetchScoreboardTotals() {
@@ -2599,6 +2636,7 @@ export function buildEmptyDraft(groupId: string, existing?: Expense): ExpenseDra
     amount: existing ? rupees(existing.amount) : '',
     paidBy: existing?.paidBy || meOf(g),
     date: existing?.date || todayIso(),
+    category: existing?.category || 'other',
     mode: existing?.mode || 'equal',
     parts,
     items: itemSeed,
@@ -2674,6 +2712,7 @@ export function switchDraftGroup(groupId: string) {
   next.desc = state.draft.desc;
   next.amount = state.draft.amount;
   next.date = state.draft.date;
+  next.category = state.draft.category;
   next.mode = state.draft.mode;
   state = { ...state, draft: next };
   emit();
@@ -2937,6 +2976,7 @@ export function saveExpenseDraft(): boolean {
           exp.amount = total;
           exp.paidBy = d.paidBy;
           exp.date = safeDate;
+          exp.category = d.category;
           exp.mode = d.mode;
           exp.shares = computed.shares!;
           exp.weights = weights;
@@ -2959,6 +2999,7 @@ export function saveExpenseDraft(): boolean {
           pcts,
           at: now,
           date: safeDate,
+          category: d.category,
           history: [{ at: now, by: me, what: 'added' }],
         });
       }
@@ -3233,7 +3274,7 @@ export function undoConfirmation(groupId: string, settlementId: string) {
   );
 }
 
-export function createGroup(name: string, friends: Array<{ name: string; phone?: string }>): Group | null {
+export function createGroup(name: string, friends: Array<{ name: string; phone?: string }>, pic?: number): Group | null {
   const cleanName = sanitizeText(name, 80);
   if (!cleanName) {
     setFlash('Give your group a name.');
@@ -3290,6 +3331,7 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
     invite: true,
     inviteUntil: now + 30 * DAY,
     owner: state.userId || 'me',
+    pic,
     createdAt: now,
     updatedAt: now,
     members,
@@ -3336,7 +3378,10 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
           });
         }
         const saved = state.data.groups.find((x) => x.id === g.id);
-        if (saved) lastSyncedGroups[g.id] = clone(saved);
+        if (saved) {
+          lastSyncedGroups[g.id] = { ...clone(saved), pic: undefined };
+          if (saved.pic != null) enqueueGroupSync(saved);
+        }
         state = { ...state, syncState: 'saved', syncError: '' };
         emit();
       });
@@ -3359,6 +3404,16 @@ export function renameGroup(groupId: string, name: string) {
     { touchedGroupId: groupId }
   );
   setFlash('Group renamed.');
+}
+
+export function setGroupPicture(groupId: string, k: number) {
+  updateData(
+    (d) => {
+      const g = d.groups.find((x) => x.id === groupId);
+      if (g) g.pic = k;
+    },
+    { touchedGroupId: groupId }
+  );
 }
 
 export function addMember(groupId: string, name: string, phone: string, upi = ''): string {
@@ -4195,9 +4250,11 @@ export async function sendChatQuestion(question: string) {
     const res = await askAi(q, buildAiFacts(groups, meOf, focus), before.slice(-6));
     const text = clip(res.text.replace(/\*\*/g, ''));
     if (!checkAiAnswer(text, groups, meOf, focus).ok) throw { code: 'mismatch' };
+    countUsage('ai_answer');
     reply(text + stale);
   } catch (err) {
     noteAiFailure(err);
+    countUsage('ai_failed');
     const wrong = (err as { code?: string })?.code === 'mismatch';
     reply(local.cannot && wrong ? local.text : `${aiProblemNote(err)}\n${local.text}${stale}`);
   }

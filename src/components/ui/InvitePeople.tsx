@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { countUsage } from '../../lib/usage';
 import { addMember, useStore } from '../../store/evenlyStore';
 import type { Group, Member } from '../../types/evenly';
 import { fmtDate, formatCode, inviteOpen, inviteText, waPhone, waShareUrl, waUrl } from '../../utils/format';
@@ -43,6 +44,7 @@ export function WhatsAppInviteLink({
       aria-label={`${label}: ${member.name}, on WhatsApp`}
       onClick={() => {
         noteInvited(group.id, member.id);
+        countUsage('invite_shared');
         onSent?.();
       }}
     >
@@ -65,8 +67,8 @@ export function InviteLinkBox({ group }: { group: Group }) {
         {group.inviteUntil ? ` Expires ${fmtDate(group.inviteUntil)}.` : ''}
       </p>
       <div className="acts">
-        <CopyButton text={`${origin}/#join=${group.code}`} label="Copy invite link" className="btn ghost sm" />
-        <a className="btn ghost sm" href={waShareUrl(text)} target="_blank" rel="noopener noreferrer">
+        <CopyButton text={`${origin}/#join=${group.code}`} label="Copy invite link" className="btn ghost sm" onCopied={() => countUsage('invite_shared')} />
+        <a className="btn ghost sm" href={waShareUrl(text)} target="_blank" rel="noopener noreferrer" onClick={() => countUsage('invite_shared')}>
           Share on WhatsApp
         </a>
       </div>
@@ -89,6 +91,7 @@ export function InviteFriendsCard({ group }: { group: Group }) {
     if (!opened) return;
     opened.opener = null;
     noteInvited(group.id, first.id);
+    countUsage('invite_shared');
     setSentNow([first.id]);
   }, [group.id, group.code]);
 
@@ -152,7 +155,10 @@ export function AddPersonForm({ group, onClose }: { group: Group; onClose?: () =
     setErr(problem);
     if (problem) return;
     const href = inviteHref(group, { name: name.trim(), phone }, data.profile.name);
-    if (href) window.open(href, '_blank', 'noopener');
+    if (href) {
+      window.open(href, '_blank', 'noopener');
+      countUsage('invite_shared');
+    }
     setAddedName(name.trim());
     setName('');
     setPhone('');
