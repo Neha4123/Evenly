@@ -37,7 +37,7 @@ const QUICK_PROMPTS = [
 ];
 
 export function AssistantScreen() {
-  const { data, route, aiAvailable } = useStore();
+  const { data, route, aiAvailable, userId } = useStore();
   const [phoneInput, setPhoneInput] = useState('');
 
   const threadEnd = useRef<HTMLDivElement>(null);
@@ -52,6 +52,8 @@ export function AssistantScreen() {
   const targetMember = activeTarget ? memberOf(activeTarget.g, activeTarget.p.other) : null;
   const limitErr = activeTarget ? remindLimitMessage(activeTarget.g, activeTarget.p.other) : '';
   const hasPhone = Boolean(targetMember?.phone && waPhone(targetMember.phone));
+  // Someone with their own account adds their own number; only the group's creator may fill in a missing one.
+  const canAddPhone = !targetMember?.uid || !activeTarget?.g.owner || activeTarget.g.owner === userId;
   const waHref =
     hasPhone && targetMember && route.remindDraft
       ? waUrl(targetMember.phone, route.remindDraft)
@@ -250,7 +252,7 @@ export function AssistantScreen() {
                     ) : null}
                   </div>
 
-                  {!hasPhone ? (
+                  {!hasPhone && canAddPhone ? (
                     <div className="panel">
                       <p className="small muted">
                         Add {targetMember.name}’s WhatsApp number to open this message straight in WhatsApp.

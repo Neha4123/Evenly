@@ -15,6 +15,14 @@
 --      granted admin privileges.
 --   6. Preserves all existing application data, groups, expenses, settlements, and RLS policies.
 
+-- 0. Projects that came through upgrade_existing.sql do not have this table yet
+create table if not exists public.app_admins (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  email text not null unique,
+  granted_at bigint not null default (extract(epoch from now()) * 1000)::bigint
+);
+alter table public.app_admins enable row level security;
+
 -- 1. Remove any non-authorized admin records before adding strict constraints
 delete from public.app_admins
 where lower(email) <> 'neha.r.connect@gmail.com';

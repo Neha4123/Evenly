@@ -239,7 +239,7 @@ create or replace function public.gen_invite_code()
 returns text
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = public, extensions, pg_temp
 as $$
 declare
   alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -388,7 +388,7 @@ create or replace function public.request_join_group(p_code text, p_name text, p
 returns text
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_uid uuid := auth.uid();
@@ -1024,7 +1024,7 @@ create or replace function public.answer_request(
 returns text
 language plpgsql
 security definer
-set search_path = public, app, pg_temp
+set search_path = public, app, extensions, pg_temp
 as $$
 declare
   v_uid uuid := auth.uid();
