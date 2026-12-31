@@ -359,7 +359,10 @@ async function createServer() {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' upi: https://wa.me",
-    "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.run.app",
+    // Anyone can host a page on run.app, so only the AI Studio preview may frame the app, never the live site.
+    process.env.RENDER
+      ? "frame-ancestors 'self'"
+      : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.run.app",
   ].join('; ');
 
   app.use((req, res, next) => {
@@ -377,7 +380,13 @@ async function createServer() {
     next();
   });
 
-  app.use(express.json({ limit: '6mb' }));
+  // Counted per address before a session is checked, so a flood of bad tokens is cut off early.
+  const perAddress = rateLimit('api_post', 120, 60_000);
+  app.use('/api', (req, res, next) => (req.method === 'POST' ? perAddress(req, res, next) : next()));
+  // Only a bill photo is large; everything else is short text.
+  const smallBody = express.json({ limit: '64kb' });
+  const photoBody = express.json({ limit: '6mb' });
+  app.use((req, res, next) => (req.path === '/api/ai/scan-bill' ? photoBody : smallBody)(req, res, next));
 
   const extraOrigins = (process.env.ALLOWED_ORIGINS || process.env.FRONTEND_URL || '')
     .split(',')
@@ -597,10 +606,12 @@ async function createServer() {
     }
   });
 
-  app.post('/api/ai/ask', verifyAuth, rateLimit('ai_ask', 20, 60_000), async (req, res) => {
+  const aiDaily = rateLimit('ai_day', 200, 86_400_000);
+
+  app.post('/api/ai/ask', verifyAuth, aiDaily, rateLimit('ai_ask', 20, 60_000), async (req, res) => {
     const client = requireAi(res);
     if (!client) return;
-    const question = cleanText(req.body?.question, 500);
+    const question = redactPii(cleanText(req.body?.question, 500));
     const summary = redactPii(cleanText(req.body?.summary, 4000));
     if (!question) {
       return res.status(400).json({ code: 'invalid_input', message: 'Enter a question first.' });
@@ -624,13 +635,13 @@ async function createServer() {
     }
   });
 
-  app.post('/api/ai/remind', verifyAuth, rateLimit('ai_remind', 12, 60_000), async (req, res) => {
+  app.post('/api/ai/remind', verifyAuth, aiDaily, rateLimit('ai_remind', 12, 60_000), async (req, res) => {
     const client = requireAi(res);
     if (!client) return;
-    const group = cleanText(req.body?.group, 80);
-    const to = cleanText(req.body?.to, 60);
-    const from = cleanText(req.body?.from, 60) || 'Me';
-    const amount = cleanText(req.body?.amount, 40);
+    const group = redactPii(cleanText(req.body?.group, 80));
+    const to = redactPii(cleanText(req.body?.to, 60));
+    const from = redactPii(cleanText(req.body?.from, 60)) || 'Me';
+    const amount = redactPii(cleanText(req.body?.amount, 40));
     const daysRaw = Number(req.body?.days);
     const days = Number.isFinite(daysRaw) ? Math.max(0, Math.min(365, Math.floor(daysRaw))) : 0;
     const tone = ['casual', 'friendly', 'polite', 'professional', 'firm'].includes(String(req.body?.tone))
@@ -663,12 +674,12 @@ async function createServer() {
     }
   });
 
-  app.post('/api/ai/parse-expense', verifyAuth, rateLimit('ai_parse', 15, 60_000), async (req, res) => {
+  app.post('/api/ai/parse-expense', verifyAuth, aiDaily, rateLimit('ai_parse', 15, 60_000), async (req, res) => {
     const client = requireAi(res);
     if (!client) return;
     const note = cleanText(req.body?.text, 800);
     const members = Array.isArray(req.body?.members)
-      ? req.body.members.map((m: unknown) => cleanText(m, 60)).filter(Boolean).slice(0, 30)
+      ? req.body.members.map((m: unknown) => redactPii(cleanText(m, 60))).filter(Boolean).slice(0, 30)
       : [];
     if (!note) {
       return res.status(400).json({ code: 'invalid_input', message: 'Describe the expense first.' });
@@ -725,13 +736,13 @@ async function createServer() {
     }
   });
 
-  app.post('/api/ai/scan-bill', verifyAuth, rateLimit('ai_scan', 10, 60_000), async (req, res) => {
+  app.post('/api/ai/scan-bill', verifyAuth, aiDaily, rateLimit('ai_scan', 10, 60_000), async (req, res) => {
     const client = requireAi(res);
     if (!client) return;
     const mimeType = String(req.body?.mimeType || '').trim().toLowerCase();
     const base64Data = String(req.body?.imageBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
     const members = Array.isArray(req.body?.members)
-      ? req.body.members.map((m: unknown) => cleanText(m, 60)).filter(Boolean).slice(0, 30)
+      ? req.body.members.map((m: unknown) => redactPii(cleanText(m, 60))).filter(Boolean).slice(0, 30)
       : [];
 
     if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {

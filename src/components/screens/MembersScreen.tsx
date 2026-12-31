@@ -128,6 +128,12 @@ export function MembersScreen({ groupId }: { groupId: string }) {
 
                 {isEditing ? (
                   <div className="panel stack" style={{ gap: 10 }}>
+                    {m.uid ? (
+                      <p className="small muted">
+                        {m.name} has their own account, so only they can change their name, UPI ID and phone number.
+                      </p>
+                    ) : (
+                    <>
                     <AvatarPicker value={editAvatar} onPick={setEditAvatar} />
                     <div className="field">
                       <label>Name</label>
@@ -143,9 +149,11 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                         <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="98765 43210" />
                       </div>
                     </div>
+                    </>
+                    )}
                     <FieldError message={editErr} />
                     <div className="acts">
-                      <button
+                      {m.uid ? null : <button
                         type="button"
                         className="btn sm"
                         onClick={() => {
@@ -160,7 +168,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                         }}
                       >
                         Save
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         className="btn ghost sm"

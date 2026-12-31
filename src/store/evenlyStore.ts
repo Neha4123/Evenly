@@ -54,7 +54,7 @@ import {
   isAuthorizedAdminIdentity,
   sanitizeAdminOnlyProfileFlags,
 } from '../utils/adminAuth';
-import { alerts, computeShares, DAY, fmt, itemShares, pairs, rupees, toPaise } from '../utils/ledger';
+import { alerts, computeShares, DAY, fmt, itemShares, ledger, pairs, rupees, toPaise } from '../utils/ledger';
 import {
   applyNavSnapshot,
   isNavSnapshot,
@@ -725,6 +725,7 @@ export function performUndo() {
   if (!undoSnapshot) return;
   const prev = undoSnapshot;
   const gid = undoGroupId;
+  const now = state.data.groups.find((x) => x.id === gid);
   undoSnapshot = null;
   undoGroupId = null;
   if (flashTimer) clearTimeout(flashTimer);
@@ -736,6 +737,12 @@ export function performUndo() {
   };
   if (gid) {
     const g = prev.groups.find((x) => x.id === gid);
+    // A recorded receipt is final for the database, so undoing it marks it "not received" instead of removing it.
+    const me = g ? meOf(g) : '';
+    const receipt = now?.settlements.find(
+      (s) => s.status === 'confirmed' && s.to === me && !g?.settlements.some((x) => x.id === s.id)
+    );
+    if (g && receipt) g.settlements.push({ ...receipt, status: 'rejected', rejectedAt: Date.now(), confirmedAt: undefined });
     if (g) enqueueGroupSync(g);
   }
   flashTimer = setTimeout(() => {
@@ -776,6 +783,19 @@ async function syncGroupToSupabase(next: Group) {
         .maybeSingle();
       if (row) {
         const remote = fromRow(row);
+        // P0001 is one of the database's own rules saying no: show the real state and its reason, do not keep the change.
+        if (error.code === 'P0001' && !error.message.startsWith('Conflict')) {
+          lastSyncedGroups[next.id] = clone(remote);
+          remote.me = state.data.groups.find((g) => g.id === next.id)?.me ?? remote.me;
+          state = {
+            ...state,
+            data: { ...state.data, groups: state.data.groups.map((g) => (g.id === next.id ? remote : g)) },
+            syncState: 'saved',
+            syncError: '',
+          };
+          setFlash(`Not saved: ${error.message}.`);
+          return;
+        }
         const rebased = rebaseGroup(remote, prev, next);
         lastSyncedGroups[next.id] = clone(remote);
         const idx = state.data.groups.findIndex((g) => g.id === next.id);
@@ -1785,10 +1805,17 @@ export async function updateAccountPassword(password: string): Promise<string> {
   }
 }
 
+/** Ends the session everywhere. If the server cannot be reached, it is still removed from this device. */
+async function endSession() {
+  const done = await supabase?.auth.signOut().catch((error: unknown) => ({ error }));
+  if (done?.error) await supabase?.auth.signOut({ scope: 'local' }).catch(() => {});
+  // The next person on this device must not see the last one's phone number and choices.
+  localStorage.removeItem(NOTIF_PREFS_KEY);
+  state = { ...state, notificationPrefs: loadLocalNotifPrefs() };
+}
+
 export async function signOutAccount() {
-  if (supabase) {
-    await supabase.auth.signOut().catch(() => {});
-  }
+  await endSession();
   lastSyncedGroups = {};
   undoSnapshot = null;
   sampleBackupData = null;
@@ -2744,6 +2771,11 @@ export function markPaid(groupId: string, otherId: string, amountPaise: number, 
   const dedupKey = `pay:${groupId}:${me}:${otherId}:${amountPaise}`;
   if (dedupKey === lastSettlementSubmitKey && now - lastSettlementSubmitAt < 2000) return;
 
+  const limitErr = paymentLimitMessage(gCheck, me, otherId, amountPaise);
+  if (limitErr) {
+    setFlash(limitErr);
+    return;
+  }
   const hasDuplicateClaim = gCheck.settlements.some(
     (s) => s.status === 'claimed' && s.from === me && s.to === otherId && s.amount === amountPaise
   );
@@ -2775,6 +2807,16 @@ export function markPaid(groupId: string, otherId: string, amountPaise: number, 
   );
 }
 
+/** Same rule as the database: a payment cannot be more than what is still open and not already waiting. */
+export function paymentLimitMessage(g: Group, from: string, to: string, amountPaise: number): string {
+  const led = ledger(g);
+  const waiting = led.claimed(from, to);
+  const open = led.net(from, to) - waiting;
+  if (amountPaise <= open) return '';
+  if (waiting > 0) return 'A payment for this balance is already waiting for confirmation.';
+  return open > 0 ? `Only ${fmt(open)} is still owed. Enter that amount or less.` : 'Nothing is owed here right now.';
+}
+
 export function recordReceived(groupId: string, otherId: string, amountPaise: number) {
   if (!Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) {
     setFlash('Enter a valid amount above zero.');
@@ -2785,6 +2827,11 @@ export function recordReceived(groupId: string, otherId: string, amountPaise: nu
   const me = meOf(gCheck);
   if (me === otherId || !gCheck.members.some((m) => m.id === otherId)) {
     setFlash('Choose a valid group member.');
+    return;
+  }
+  const limitErr = paymentLimitMessage(gCheck, otherId, me, amountPaise);
+  if (limitErr) {
+    setFlash(limitErr);
     return;
   }
   const now = Date.now();
@@ -3551,7 +3598,7 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
             `Could not complete automatic deletion right now. Please contact ${SUPPORT_EMAIL}.`,
         };
       }
-      await supabase.auth.signOut().catch(() => {});
+      await endSession();
       lastSyncedGroups = {};
       undoSnapshot = null;
       sampleBackupData = null;
@@ -3619,7 +3666,7 @@ export async function eraseAllData() {
     try {
       const { error } = await supabase.rpc('erase_me');
       if (error) throw error;
-      await supabase.auth.signOut().catch(() => {});
+      await endSession();
     } catch {
       setFlash('Could not erase account data from the server right now.');
       return;
@@ -3743,6 +3790,9 @@ export async function generateReminder() {
 }
 
 export function logReminder(groupId: string, toId: string, tone: ToneKey, via: string) {
+  const current = state.data.groups.find((x) => x.id === groupId);
+  // Copying and then opening WhatsApp is one reminder, not two.
+  if (!current || remindLimitMessage(current, toId)) return;
   updateData(
     (d) => {
       const g = d.groups.find((x) => x.id === groupId);
