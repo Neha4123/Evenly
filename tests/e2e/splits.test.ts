@@ -91,6 +91,12 @@ describe('Splits, corrections and an ended session', () => {
     await open(A, '/groups'); await A.getByText('Flat').first().click(); await A.waitForURL(`**/groups/${gid}`); await A.reload(); await A.getByText('Wifi').first().waitFor();
     await A.goBack(); await A.waitForURL('**/groups'); await A.getByText('Flat').first().waitFor();
   });
+  it('SPL-11 an expense added while offline is sent when the connection is back', async () => {
+    await open(A, `/groups/${gid}/add`); await A.fill('#exp-desc', 'Tunnel'); await A.getByLabel('Total amount in rupees').fill('90');
+    await A.context().setOffline(true); await A.locator('.savebar button').click();
+    await A.getByText(/Not saved yet/).first().waitFor({ timeout: 20000 }); assert.equal(count('Tunnel'), '0');
+    await A.context().setOffline(false); await until('Tunnel', () => count('Tunnel') === '1');
+  });
   it('SPL-08 when the session has ended, private pages ask to sign in again', async () => {
     sql(`delete from auth.sessions where user_id='${b.id}'`);
     await B.evaluate(() => { for (const k of Object.keys(localStorage)) if (/auth-token/.test(k)) { const s = JSON.parse(localStorage[k]); s.expires_at = 1; localStorage[k] = JSON.stringify(s); } });
