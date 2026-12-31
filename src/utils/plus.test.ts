@@ -21,9 +21,9 @@ describe('Evenly Plus pricing and tools logic', () => {
     assert.equal(PLUS_PLANS.yearly.priceRs, 799);
     assert.equal(YEARLY_SAVINGS_RS, 389);
     assert.equal(PLUS_PLANS.yearly.savingsRs, 389);
-    assert.equal(COMPARISON_ROWS.length, 11);
-    assert.equal(COMPARISON_ROWS.filter((r) => r.free).length, 7);
-    assert.equal(COMPARISON_ROWS.filter((r) => r.plus).length, 11);
+    assert.equal(COMPARISON_ROWS.length, 12);
+    assert.equal(COMPARISON_ROWS.filter((r) => r.free).length, 8);
+    assert.equal(COMPARISON_ROWS.filter((r) => r.plus).length, 12);
     assert.equal(isPlusPlan('monthly'), true);
     assert.equal(isPlusPlan('yearly'), true);
     assert.equal(isPlusPlan('lifetime'), false);

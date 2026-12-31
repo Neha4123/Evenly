@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   activateDemoPlus,
+  resumeExpenseDraft,
   dropUiOverlay,
   navTo,
   pushUiOverlay,
@@ -33,7 +34,7 @@ const BILLING_OPTIONS: Array<{ value: PlusPlan; label: string }> = [
 ];
 
 export function PlusScreen() {
-  const { plusDemo } = useStore();
+  const { plusDemo, draft } = useStore();
   const [step, setStep] = useState<FlowStep>('overview');
   const [selectedPlan, setSelectedPlan] = useState<PlusPlan>(plusDemo.plan || 'yearly');
 
@@ -229,7 +230,7 @@ export function PlusScreen() {
 
           <div className="small muted">
             Activating unlocks all four Evenly Plus features in this browser: AI receipt scanning,
-            AI item-wise splitting, AI-personalized reminders, and Smart settlement insights.
+            AI item-wise splitting from a scanned bill, reminders written by AI, and smart settlement insights.
             You can switch back to the Free plan at any time.
           </div>
 
@@ -266,10 +267,19 @@ export function PlusScreen() {
           <FocusIn text="Settle faster, smarter, and less awkwardly." />
         </h1>
         <p className="small" style={{ color: '#dcebe1', marginTop: 10 }}>
-          Core group splitting and settlement tracking stay free forever. Upgrade to Plus Demo to
-          try AI receipt scanning, item-wise splits, personalized reminders, and smart insights.
+          Splitting, ready-made reminders and settling up stay free forever. Upgrade to Plus Demo to
+          try AI receipt scanning, AI item-wise splits, reminders written by AI, and smart insights.
         </p>
       </div>
+
+      {draft ? (
+        <div className="banner small">
+          Your expense is still here.{' '}
+          <button type="button" className="link" onClick={resumeExpenseDraft}>
+            Back to your expense
+          </button>
+        </div>
+      ) : null}
 
       {plusDemo.active ? (
         <div className="ok" role="status">
@@ -312,7 +322,7 @@ export function PlusScreen() {
           <div>
             <h2 style={{ fontSize: 22 }}>Evenly Free</h2>
             <p className="small muted" style={{ marginTop: 4 }}>
-              All essential splitting, group management, and settlement tracking.
+              Everything you need to split bills, remind friends and settle up.
             </p>
           </div>
           <div className="plus-price-row">

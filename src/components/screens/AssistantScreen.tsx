@@ -38,7 +38,7 @@ const QUICK_PROMPTS = [
 ];
 
 export function AssistantScreen() {
-  const { data, route, aiAvailable, userId } = useStore();
+  const { data, route, aiAvailable, userId, plusDemo } = useStore();
   const [phoneInput, setPhoneInput] = useState('');
 
   const threadEnd = useRef<HTMLDivElement>(null);
@@ -304,14 +304,16 @@ export function AssistantScreen() {
                 <ReminderHistory group={activeTarget.g} otherId={activeTarget.p.other} />
               ) : null}
 
-              <button
-                type="button"
-                className="link small"
-                style={{ justifySelf: 'start' }}
-                onClick={() => openMoreSub('plus')}
-              >
-                Quiet automatic reminders are coming with Evenly Plus →
-              </button>
+              {plusDemo.active ? null : (
+                <button
+                  type="button"
+                  className="link small"
+                  style={{ justifySelf: 'start', textAlign: 'left' }}
+                  onClick={() => openMoreSub('plus')}
+                >
+                  Want AI to write it for you? Try the Evenly Plus demo →
+                </button>
+              )}
             </Card>
           )}
         </div>
