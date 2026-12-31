@@ -119,6 +119,7 @@ export function navToPath(snap: NavSnapshot): string {
   if (snap.tab === 'more') {
     if (snap.more === 'plus') return '/profile/plus';
     if (snap.more === 'settings') return '/profile/settings';
+    if (snap.more === 'guide') return '/profile/guide';
     if (snap.more === 'calc') return '/profile/calc';
     if (snap.more === 'analytics') return '/profile/analytics';
     return '/profile';
@@ -162,6 +163,9 @@ export function pathToNav(pathname: string): NavSnapshot | null {
   }
   if (clean === '/profile/settings' || clean === '/settings') {
     return { ...DEFAULT_NAV, tab: 'more', more: 'settings' };
+  }
+  if (clean === '/profile/guide' || clean === '/guide') {
+    return { ...DEFAULT_NAV, tab: 'more', more: 'guide' };
   }
   if (clean === '/profile/calc' || clean === '/calc') {
     return { ...DEFAULT_NAV, tab: 'more', more: 'calc' };
