@@ -90,6 +90,7 @@ describe('Acceptance journey', () => {
     const save = A.locator('button.btn.wide').last();
     for (const [typed, message] of [['', 'Enter a bill amount.'], ['0', 'Enter a bill amount greater than ₹1.'], ['1', 'Enter a bill amount greater than ₹1.'], ['-50', 'Enter a bill amount greater than ₹1.'], ['12.345', 'Enter a valid bill amount.'], ['12abc', 'Enter a valid bill amount.'], ['1e5', 'Enter a valid bill amount.']]) {
       await total.fill(typed); await save.click(); await A.getByText(message, { exact: true }).waitFor();
+      assert.ok(await A.getByText(message, { exact: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 80; }), `not in view: ${message}`);
     }
     await shot(A, 'amount-refused');
     assert.equal(db(`select count(*) from expenses where group_id='${gid}'`), '0');
@@ -128,6 +129,7 @@ describe('Acceptance journey', () => {
     await open(A, `/groups/${gid}/add`);
     await A.fill('#exp-desc', 'Land'); await A.getByLabel('Total amount in rupees').fill('250000000.50');
     await shot(A, 'amount-large');
+    assert.ok(await A.getByLabel('Total amount in rupees').evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth), 'the whole amount is readable');
     await A.locator('button.btn.wide').last().click();
     await until('the large expense', () => db(`select amount from expenses where group_id='${gid}' and description='Land'`) === '25000000050');
     assert.equal(db(`select sum(s.amount) from expense_shares s join expenses e on e.id=s.expense_id where e.group_id='${gid}' and e.description='Land'`), '25000000050');

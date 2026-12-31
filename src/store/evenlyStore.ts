@@ -2630,7 +2630,7 @@ export function saveExpenseDraft(): boolean {
         e.desc.trim().toLowerCase() === cleanDesc.toLowerCase()
     );
     if (dup) {
-      patchDraft({ dupOk: true, error: 'This looks identical to another expense on the same day. Press Save again to add it anyway.' });
+      patchDraft({ dupOk: true, bad: '', error: 'This looks identical to another expense on the same day. Press Save again to add it anyway.' });
       return false;
     }
   }

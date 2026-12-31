@@ -110,9 +110,21 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
     }
   };
 
+  // The message sits beside the amount, and a refused save brings that field into view.
+  const amountRef = useRef<HTMLInputElement>(null);
+  const showAmountError = draft.bad === 'amount' && Boolean(draft.error);
+  useEffect(() => {
+    if (showAmountError) amountRef.current?.focus();
+  }, [showAmountError, draft.tries]);
+
+  // Long amounts get smaller digits, so the whole number stays readable on a phone.
+  const digits = draft.amount.length + 2;
+  const amountFont =
+    digits > 10 ? { fontSize: `max(16px, min(54px, ${120 / digits}vw, ${780 / digits}px))` } : undefined;
+
   const handleSplitRest = () => {
     if (amountError) {
-      patchDraft({ error: amountError });
+      patchDraft({ error: amountError, bad: 'amount', tries: draft.tries + 1 });
       return;
     }
     const res = splitRest(
@@ -205,19 +217,22 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
 
       <Card className="total stack">
         <span className="lab">Total amount</span>
-        <div>
+        <div style={amountFont}>
           <span>₹</span>
           <input
+            ref={amountRef}
             type="text"
             autoComplete="off"
+            aria-invalid={showAmountError}
             inputMode="decimal"
             value={draft.amount}
             placeholder="0"
             aria-label="Total amount in rupees"
             style={{ width: `${Math.max(2, (draft.amount || '0').length + 0.8)}ch` }}
-            onChange={(e) => patchDraft({ amount: e.target.value, error: '' })}
+            onChange={(e) => patchDraft({ amount: e.target.value, error: '', bad: '' })}
           />
         </div>
+        {showAmountError ? <FieldError message={draft.error} /> : null}
         <button
           type="button"
           className="link small"
@@ -230,7 +245,7 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
             <CalcPad
               expr={draft.calcExpr}
               onChange={(calcExpr) => patchDraft({ calcExpr })}
-              onUse={(val) => patchDraft({ amount: val, calcOpen: false, error: '' })}
+              onUse={(val) => patchDraft({ amount: val, calcOpen: false, error: '', bad: '' })}
             />
           </div>
         ) : null}
@@ -455,7 +470,7 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
         {preview?.error ? <p className="small owe">{preview.error}</p> : null}
       </Card>
 
-      <FieldError message={draft.error} />
+      {showAmountError ? null : <FieldError message={draft.error} />}
 
       <div className="savebar">
         <button type="button" className="btn wide" onClick={saveExpenseDraft}>
