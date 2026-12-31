@@ -148,3 +148,14 @@ npm run lint
 npm test
 npm run test:assistant   # needs Chromium for Playwright
 ```
+
+## Added later on 31 December 2026
+
+"When did I join Evenly" was answered with "You don't have any groups yet". Now:
+
+- `src/utils/assistantHelp.ts` answers questions about the person's own account (the join date comes from the sign-in service) and about how to use Evenly, with or without groups.
+- `src/utils/assistantRecords.ts` answers questions about groups, members, single expenses, periods, payments and reminders.
+- Gemini gets a short guide to the app for questions worded in other ways.
+- Someone without groups who asks something Evenly can't answer is told so.
+
+With these additions the evaluation passes 90 of 90 checks and the unit tests 124 of 124. The AI model is still a stand-in.

@@ -443,8 +443,8 @@ Checked on 31 December 2026 on a local copy with invented people. Details and li
 
 | Tests | Command | Result |
 | --- | --- | --- |
-| Unit | `npm test` | 108 of 108 |
-| Assistant, with a stand-in AI model ([report](EVENLY_ASSISTANT_AUDIT.md)) | `npm run test:assistant` | 82 of 82 |
+| Unit | `npm test` | 124 of 124 |
+| Assistant, with a stand-in AI model ([report](EVENLY_ASSISTANT_AUDIT.md)) | `npm run test:assistant` | 90 of 90 |
 | Database, sign-in, server | `npm run test:stack up existing`, then `npm run test:security` | 131 of 131 |
 | Browser journey with four people | `npm run build`, then `npm run test:e2e` | 13 of 13 |
 

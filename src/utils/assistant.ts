@@ -1,6 +1,8 @@
 import type { Group, PairSummary, ToneKey } from '../types/evenly';
 import { reminderPayLine, TEST_MODE } from './testing';
 import { computeShares, fmt, live, pairs, toPaise } from './ledger';
+import { type Account, answerAccount, answerHelp, asksWhenIJoined, helpOn } from './assistantHelp';
+import { answerRecords, expensesNamed } from './assistantRecords';
 
 /*
  * The assistant's own logic. Every figure it shows is worked out here from the person's records.
@@ -21,6 +23,8 @@ export interface LocalAnswer {
   /** true when the question was fully understood and the answer is complete without the AI. */
   sure: boolean;
   topic: ChatTopic | null;
+  /** true when the text only says that the question cannot be answered. */
+  cannot?: boolean;
 }
 
 interface Row {
@@ -220,6 +224,8 @@ const PLAIN = new Set(
   `a about all am and any anybody anyone anything are as at back balance balances be been calculate calculated can clear cleared confirm confirmation confirmed could days did do does due each even everybody everyone everything expense expenses expensive far find for from get give group groups has have how i if in is it late left list many me mine money month more much my need net now of on open or our outstanding overall overdue owe owed owes owing paid past pay payment payments pending people person please recap right say see settle settled settlement settlements seven share should show so someone spend spending spent standing status still summarise summarize summary summaries tell than that the their them there they to together total totals trip us waiting was we week were what what's whats where which who whole who's whos will with would yes yet you your 7 7-day 7th biggest largest he she him her his not most least ok okay also hi hey hello thanks how's`.split(/\s+/)
 );
 
+const scopeFor = (group: Group | undefined, groups: Group[]) => (group ? [group] : groups);
+const CANNOT = 'I can’t answer that one. I can help with your account, groups, expenses, payments and reminders, and with how Evenly works. Try “How do I create a group?”';
 const HELP = 'Ask “Who owes me?”, “How much does a friend owe me?”, “Summarise” with a group’s name, or “Split ₹1,200 between 3 people”.';
 
 /** Answers from the person's own records, without the AI. */
@@ -228,7 +234,8 @@ export function answerLocally(
   groups: Group[],
   meOf: MeOf,
   last: ChatTopic | null = null,
-  now = Date.now()
+  now = Date.now(),
+  account: Account = { joinedAt: null }
 ): LocalAnswer {
   const q = question.replace(/[’‘]/g, "'").trim();
   const low = q.toLowerCase();
@@ -240,6 +247,14 @@ export function answerLocally(
   if (/^(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you|ok thanks|great|nice)( evenly| there)?[\s!.]*$/.test(low)) {
     return say(/thank|great|nice/.test(low) ? 'You’re welcome!' : `Hi! ${overview(groups, meOf, now)} What would you like to know?`, last);
   }
+  // "When did I join" is about the account, unless a group is named.
+  const aGroup = groups.some((g) => hasWord(q, g.name)) || (/\bgroup\b/.test(low) && !/\bevenly\b/.test(low));
+  if (!(aGroup && asksWhenIJoined(low))) {
+    const mine = answerAccount(low, account, now);
+    if (mine) return say(mine);
+  }
+  const help = answerHelp(low);
+  if (help) return say(help);
   const split = answerSplit(q, groups, meOf);
   if (split) return split;
 
@@ -247,7 +262,7 @@ export function answerLocally(
   const asksHow = /\bhow (do|can|should|to|would)\b/.test(low);
   const command =
     /(?:^|\b(?:please|can you|could you|will you|and|then|now|just)\s+)(mark|settle|delete|remove|cancel|record|edit|change|confirm(?! my (?:total )?balance)|pay|transfer|send|create|add|set|clear|forgive|update)\b/.exec(low);
-  if (/\bremind(er)?s?\b/.test(low) && !/\?$/.test(low) && !asksHow) {
+  if (/\bremind(er)?s?\b/.test(low) && !/\?$/.test(low) && !asksHow && !/^(when|who|did|have|has|what|which|show|list)\b|\bhow many\b/.test(low)) {
     return say('Tap “Write a reminder” at the top and pick the person. You read the message before anything is sent.');
   }
   if ((asksHow && /\b(settle|pay|mark|confirm)\b/.test(low)) || /^settle up[.!?]?$/.test(low)) {
@@ -258,12 +273,17 @@ export function answerLocally(
     );
   }
   if (command && !asksHow) {
+    const how = helpOn(low);
+    if (how && !/\bremind/.test(low)) return say(`I can only read your records, so nothing was changed. ${how}`);
     return say(
       'I can only read your records, so nothing was changed. Open the group to add an expense, mark something as paid, or confirm what a friend marked.'
     );
   }
 
-  if (!groups.length) return say(overview(groups, meOf, now));
+  if (!groups.length) {
+    if (/\b(ow\w+|balances?|settle\w*|pay|paid|payments?|overdue|late|past|expens\w*|bills?|spen[dt]\w*|groups?|members?|confirm\w*|remind\w*|total|summar\w*|pending)\b/.test(low)) return say(overview(groups, meOf, now));
+    return { ...say(CANNOT, null, false), cannot: true };
+  }
 
   const unknown = unknownSubject(q, groups);
   if (unknown) return say(unknown);
@@ -296,6 +316,15 @@ export function answerLocally(
     return null;
   };
   let intent = intentOf();
+
+  // Groups, people, single expenses, payments and reminders. Only when every word was understood.
+  const found = people.length < 2 ? answerRecords({ low, rest: withoutGroup, groups, group, name, meOf, now, common: (w) => PLAIN.has(w) }) : null;
+  if (found) {
+    const used = new Set(found.used.split(/\s+/));
+    const rest = people.reduce((t, n) => t.replace(new RegExp(escapeRe(n), 'ig'), ' ').replace(new RegExp(`\\b${escapeRe(first(n))}\\b`, 'ig'), ' '), withoutGroup).toLowerCase();
+    const clear = (rest.match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) || []).every((w) => PLAIN.has(w) || used.has(w) || used.has(w.replace(/'s$/, '')));
+    if (clear) return say(name && /\b(why|how come|explain|breakdown|break down|reason)\b/.test(low) ? `${rowsOf(scopeFor(group, groups), meOf, now).filter((x) => same(x.p.name, name!)).map(personLine).join('\n')}\n${found.text}`.trim() : found.text, { intent: 'spent', groupId: group?.id, name });
+  }
 
   // A follow-up keeps what the last answer was about and swaps in whatever is new.
   const words = low.match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) || [];
@@ -398,8 +427,10 @@ export function plainData(s: string, max = 80): string {
 export function focusGroup(question: string, groups: Group[], last: ChatTopic | null): Group | undefined {
   return (
     groups.slice().sort((a, b) => b.name.length - a.name.length).find((g) => hasWord(question, g.name)) ||
-    groups.find((g) => first(g.name).length >= 3 && hasWord(question, first(g.name))) ||
-    groups.find((g) => g.id === last?.groupId)
+    groups.find((g) => first(g.name).length >= 3 && !PLAIN.has(first(g.name).toLowerCase()) && !NOT_NAMES.has(first(g.name).toLowerCase()) && hasWord(question, first(g.name))) ||
+    expensesNamed(question, groups, (w) => PLAIN.has(w))[0]?.g ||
+    groups.find((g) => g.id === last?.groupId) ||
+    (groups.length === 1 ? groups[0] : undefined)
   );
 }
 
@@ -412,6 +443,7 @@ export function buildAiFacts(groups: Group[], meOf: MeOf, focus?: Group, now = D
     const ex = live(g);
     const name = (id: string) => (id === me ? 'you' : plainData(g.members.find((m) => m.id === id)?.name || 'someone', 40));
     out.push(`Group "${plainData(g.name)}": ${ex.length} expenses, ${fmt(ex.reduce((a, e) => a + e.amount, 0))} in total.`);
+    out.push(`Members: ${g.members.filter((m) => !m.inactive && !m.erased).slice(0, 30).map((m) => name(m.id)).join(', ')}.`);
     pairs(g, me, now).forEach((p) => out.push(plainData(personLine({ g, p }), 300)));
     if (g.id === focus?.id) {
       ex.slice().sort((a, b) => b.at - a.at).slice(0, 30).forEach((e) =>
@@ -494,7 +526,7 @@ export function checkAiAnswer(
 
   const names = [...new Set(groups.flatMap((g) => g.members.filter((m) => m.id !== meOf(g)).map((m) => m.name)))];
   const known = (w: string) => names.some((n) => hasWord(n, w)) || groups.some((g) => hasWord(g.name, w) || g.members.some((m) => hasWord(m.name, w)));
-  const pronoun = /^(You|They|He|She|It|Everyone|Everybody|Nobody|Who|That|This|These|Those|One|Someone|All|I|We|And|But|So|The|Your|Their|Only|Not|No|Yes)$/;
+  const pronoun = /^(Settings|Groups?|Home|Profile|Evenly|Plus|WhatsApp|Google|Invite|Notifications|Add|Mark|Confirm|Appearance|You|They|He|She|It|Everyone|Everybody|Nobody|Who|That|This|These|Those|One|Someone|All|I|We|And|But|So|The|Your|Their|Only|Not|No|Yes)$/;
   for (const m of answer.matchAll(/(\p{Lu}\p{Ll}+)\s+(?:still\s+|also\s+|has\s+|already\s+)*(?:owes?|paid|settled|marked)\b/gu)) if (!pronoun.test(m[1]) && !known(m[1])) return no('unknown person');
   for (const m of answer.matchAll(/\b(?:owes?|paid|pay|to|from|by)\s+(\p{Lu}\p{Ll}+)/gu)) if (!pronoun.test(m[1]) && !known(m[1])) return no('unknown person');
 

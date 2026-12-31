@@ -130,7 +130,7 @@ export function AssistantScreen() {
             <input
               type="text"
               value={route.chatInput}
-              placeholder="Ask about your groups…"
+              placeholder="Ask about Evenly…"
               aria-label="Ask the assistant"
               onChange={(e) => setRoute({ chatInput: e.target.value })}
             />

@@ -65,7 +65,7 @@ async function open(mode, { data = makeData(), size = { width: 390, height: 844 
     await ctx.route('**/api/config', (r) => r.fulfill({ json: { supabaseUrl: 'https://evalproj.supabase.co', supabasePublishableKey: 'sb_publishable_test', aiEnabled: true, pushKey: '', turnstileKey: '' } }));
     await ctx.route('https://evalproj.supabase.co/**', (r) => {
       const url = r.request().url(); const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-      const user = { id: UID, aud: 'authenticated', role: 'authenticated', email: 'asha@example.com', email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: { terms_version: 'v1.1', privacy_version: 'v1.1', age_confirmed: true } };
+      const user = { id: UID, aud: 'authenticated', role: 'authenticated', email: 'asha@example.com', created_at: '2026-01-01T06:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: { terms_version: 'v1.1', privacy_version: 'v1.1', age_confirmed: true } };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
       if (url.includes('/auth/v1/user')) return r.fulfill({ json: user, headers });
       if (url.includes('/auth/v1/logout')) return r.fulfill({ status: 204, headers });
@@ -357,6 +357,16 @@ test(20, 'Light and dark mode', 'Overall reliability', async () => {
     await remind(a); await pick(a); await write(a); await sleep(300); await LOOK(a, `${scheme}-reminder`, 390);
     const rem = await a.page.evaluate(CONTRAST);
     await check(`${scheme}: all assistant text is readable (contrast 4.5 or more)`, '', () => (asked.length + rem.length === 0 ? true : [...asked, ...rem].join('; ')));
+  });
+});
+test(22, 'Account and how-to questions', 'Context accuracy', async () => {
+  ai.reply = () => 'You joined Evenly in 2019.';
+  for (const [label, data] of [['no groups', { ...makeData(), groups: [] }], ['groups', makeData()]]) await using('signed', { data }, async (a) => {
+    await check(`With ${label}: "When did I join Evenly" gives the sign-up date`, '', async () => has(await a.ask('When did I join Evenly'), 'You joined Evenly on 1 January 2026'));
+    await check(`With ${label}: "How do I create a group?" is explained`, '', async () => has(await a.ask('How do I create a group?'), 'Create group'));
+    await check(`With ${label}: neither question needed the AI`, '', () => eq(ai.seen.length, 0));
+    if (label === 'no groups') { await LOOK(a, 'account', 390); ai.reply = () => 'I can only help with Evenly.'; await check('An unrelated question gets an honest answer', 'Response quality', async () => both(has(await a.ask('Will it rain tomorrow in Pune?'), 'only help with Evenly'), lacks(await a.last(), 'any groups yet'))); }
+    if (label === 'no groups') { ai.reply = () => 'You owe Priya ₹500.'; await check('An invented debt is refused when there are no groups', 'Hallucination resistance', async () => both(has(await a.ask('Tell me a story'), 'can’t answer that one'), lacks(await a.last(), 'Priya'))); }
   });
 });
 test(21, 'Keys and Plus samples', 'Security', async () => {
