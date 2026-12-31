@@ -51,6 +51,8 @@ describe('Adding and inviting people', () => {
     const invite = A.getByRole('link', { name: 'Open again: Kabir, on WhatsApp' }); await invite.waitFor(); await shot(A, 'after-creating');
     [gid, code] = sql(`select id||' '||code from groups where name='New year party' order by created_at desc limit 1`).split(' ');
     assert.deepEqual(await opened(A), [await invite.getAttribute('href')], 'the chat did not open by itself');
+    await A.getByText(`${code.slice(0, 4)}-${code.slice(4)}`).waitFor(); await A.getByRole('button', { name: 'Copy invite link' }).waitFor();
+    if (process.env.SHOTS) await A.screenshot({ path: `${process.env.SHOTS}/new-link.png`, fullPage: true });
     const url = new URL((await invite.getAttribute('href'))!);
     assert.equal(`${url.host}${url.pathname}`, 'wa.me/919876543210');
     const text = url.searchParams.get('text')!; assert.match(text, /^Hi Kabir! This is Asha\. Welcome/);
@@ -59,6 +61,8 @@ describe('Adding and inviting people', () => {
   it('INV-03 a person added later is saved and WhatsApp opens on their chat in the same tap', async () => {
     await A.getByRole('button', { name: 'Add a person' }).click(); await A.fill('#m-name', 'Meera'); await shot(A, 'add-person');
     await A.setViewportSize({ width: 1280, height: 800 }); await shot(A, 'add-person-laptop'); await A.setViewportSize({ width: 360, height: 780 });
+    await A.getByText(`${code.slice(0, 4)}-${code.slice(4)}`).waitFor(); await A.getByRole('button', { name: 'Copy invite link' }).waitFor(); await A.getByRole('link', { name: 'Share on WhatsApp' }).waitFor();
+    if (process.env.SHOTS) await A.screenshot({ path: `${process.env.SHOTS}/add-link.png`, fullPage: true });
     const add = A.getByRole('button', { name: 'Add and invite' });
     await add.click(); await A.getByText('Enter their WhatsApp number').waitFor(); assert.equal((await opened(A)).length, 1);
     await A.fill('#m-phone', '9876543210'); await add.click(); await A.getByText('Kabir is already in this group with that number.').waitFor();

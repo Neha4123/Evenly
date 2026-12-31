@@ -11,10 +11,10 @@ import {
   undoConfirmation,
   useStore,
 } from '../../store/evenlyStore';
-import { fmtDate } from '../../utils/format';
+import { fmtDate, inviteOpen } from '../../utils/format';
 import { fmt, ledger, pairs } from '../../utils/ledger';
 import type { Settlement } from '../../types/evenly';
-import { AddPersonForm, InviteFriendsCard } from '../ui/InvitePeople';
+import { AddPersonForm, InviteFriendsCard, InviteLinkBox } from '../ui/InvitePeople';
 import { Counter, DotGrid } from '../ui/MotionBits';
 import {
   BalanceRow,
@@ -108,6 +108,8 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         <Card className="stack">
           <SectionTitle>Add a person</SectionTitle>
           <AddPersonForm group={group} onClose={() => setAdding(false)} />
+          {inviteOpen(group) ? <SectionTitle>Or share the link or code</SectionTitle> : null}
+          <InviteLinkBox group={group} />
         </Card>
       ) : (
         <InviteFriendsCard group={group} />
@@ -132,18 +134,14 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         </div>
       ) : null}
 
-      {sharedCount <= 1 ? (
-        <div className="banner line" style={{ alignItems: 'center' }}>
-          <span>Only you are using this group so far. Invite friends to share expenses live.</span>
-          <button
-            type="button"
-            className="link small"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={() => openMembersSheet(group.id)}
-          >
-            Invite →
-          </button>
-        </div>
+      {sharedCount <= 1 && !adding && inviteOpen(group) ? (
+        <Card className="stack">
+          <div>
+            <SectionTitle>Invite link and code</SectionTitle>
+            <p className="small muted">Only you are using this group so far.</p>
+          </div>
+          <InviteLinkBox group={group} />
+        </Card>
       ) : null}
 
       <div className={`hero ${stats.hasLate ? 'late' : ''}`}>
