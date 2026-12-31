@@ -2229,7 +2229,7 @@ export async function leaveGroup(groupId: string): Promise<string> {
       if (error) {
         const raw = String(error.message || '').toLowerCase();
         if (raw.includes('pending payment confirmations')) {
-          return 'Resolve simulated settlements waiting for confirmation before leaving this group.';
+          return 'Resolve payments waiting for confirmation before leaving this group.';
         }
         return 'Could not leave this group right now.';
       }
@@ -3038,7 +3038,7 @@ export function markPaid(groupId: string, otherId: string, amountPaise: number, 
     (s) => s.status === 'claimed' && s.from === me && s.to === otherId && s.amount === amountPaise
   );
   if (hasDuplicateClaim) {
-    setFlash('You already have an identical simulated settlement waiting for confirmation.');
+    setFlash('You already have an identical payment waiting for confirmation.');
     return;
   }
 
@@ -3061,7 +3061,7 @@ export function markPaid(groupId: string, otherId: string, amountPaise: number, 
       };
       g.settlements.push(s);
     },
-    { undoMsg: `Simulated a settlement of ${fmt(amountPaise)}. No money moved. Waiting for confirmation.`, touchedGroupId: groupId }
+    { undoMsg: `Marked ${fmt(amountPaise)} as paid. Waiting for confirmation.`, touchedGroupId: groupId }
   );
 }
 
@@ -3071,7 +3071,7 @@ export function paymentLimitMessage(g: Group, from: string, to: string, amountPa
   const waiting = led.claimed(from, to);
   const open = led.net(from, to) - waiting;
   if (amountPaise <= open) return '';
-  if (waiting > 0) return 'A simulated settlement for this balance is already waiting for confirmation.';
+  if (waiting > 0) return 'A payment for this balance is already waiting for confirmation.';
   return open > 0 ? `Only ${fmt(open)} is still owed. Enter that amount or less.` : 'Nothing is owed here right now.';
 }
 
@@ -3117,7 +3117,7 @@ export function recordReceived(groupId: string, otherId: string, amountPaise: nu
       };
       g.settlements.push(s);
     },
-    { undoMsg: `Recorded a simulated settlement of ${fmt(amountPaise)}. No money moved.`, touchedGroupId: groupId }
+    { undoMsg: `Recorded ${fmt(amountPaise)} as received.`, touchedGroupId: groupId }
   );
 }
 
@@ -3127,7 +3127,7 @@ export function confirmSettlement(groupId: string, settlementId: string) {
   if (!gCheck || !sCheck) return;
   const me = meOf(gCheck);
   if (sCheck.to !== me) {
-    setFlash('Only the person who is owed can confirm this simulated settlement.');
+    setFlash('Only the person who is owed can confirm this payment.');
     return;
   }
   if (sCheck.status !== 'claimed') return;
@@ -3143,7 +3143,7 @@ export function confirmSettlement(groupId: string, settlementId: string) {
       s.ageDays = p?.days ?? 0;
       s.within7 = p ? p.state !== 'overdue' : true;
     },
-    { undoMsg: 'Simulated settlement confirmed. Balances are updated.', touchedGroupId: groupId }
+    { undoMsg: 'Payment confirmed. Balances are updated.', touchedGroupId: groupId }
   );
 }
 
@@ -3168,7 +3168,7 @@ export function rejectSettlement(groupId: string, settlementId: string, note = '
       s.rejectedAt = Date.now();
       s.note = cleanNote;
     },
-    { undoMsg: 'Simulated settlement not confirmed.', touchedGroupId: groupId }
+    { undoMsg: 'Payment not confirmed.', touchedGroupId: groupId }
   );
 }
 
@@ -3178,7 +3178,7 @@ export function withdrawSettlement(groupId: string, settlementId: string) {
   if (!gCheck || !sCheck) return;
   const me = meOf(gCheck);
   if (sCheck.from !== me) {
-    setFlash('Only the person who simulated this can withdraw it.');
+    setFlash('Only the person who marked this as paid can withdraw it.');
     return;
   }
   if (sCheck.status !== 'claimed') return;
@@ -3189,7 +3189,7 @@ export function withdrawSettlement(groupId: string, settlementId: string) {
       if (!g) return;
       g.settlements = g.settlements.filter((s) => !(s.id === settlementId && s.from === me && s.status === 'claimed'));
     },
-    { undoMsg: 'Simulated settlement withdrawn.', touchedGroupId: groupId }
+    { undoMsg: 'Payment mark withdrawn.', touchedGroupId: groupId }
   );
 }
 

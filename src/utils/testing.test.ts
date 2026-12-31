@@ -9,7 +9,7 @@ test('while testing, no payment link, UPI ID or request for money can come out',
   assert.equal(TEST_MODE, true);
   assert.equal(upiUrl('asha@bank', 'Asha', 125000, 'Goa'), '');
   assert.equal(payableUpi('asha@bank'), '');
-  assert.match(reminderPayLine('asha@bank'), /don’t send real money/);
+  assert.equal(reminderPayLine('asha@bank'), '');
   assert.doesNotMatch(reminderPayLine('asha@bank'), /asha@bank/);
 });
 

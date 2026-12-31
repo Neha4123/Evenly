@@ -15,7 +15,6 @@ import { parseBillAmount } from '../../utils/bill';
 import { SPLIT_COLORS } from '../../utils/constants';
 import { uid } from '../../utils/format';
 import { computeShares, fmt, itemShares, rupees, splitRest } from '../../utils/ledger';
-import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from '../ui/Avatar';
 import { RubberSegment } from '../ui/MotionBits';
 import { CalcPad, Card, FieldError, SplitBar, Title } from '../ui/Shared';
@@ -472,10 +471,6 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
       </Card>
 
       {showAmountError ? null : <FieldError message={draft.error} />}
-
-      {TEST_MODE ? (
-        <p className="small muted">Simulated expense. It is only for testing, and nobody has to pay it.</p>
-      ) : null}
 
       <div className="savebar">
         <button type="button" className="btn wide" onClick={saveExpenseDraft}>

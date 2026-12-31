@@ -45,7 +45,7 @@ export function AlertsScreen() {
                   <div className="acts" style={{ marginTop: 6 }}>
                     <span className="small muted">{fmtTimeAgo(a.at)}</span>
                     {a.type === 'overdue' ? <span className="chip over">Past 7 days</span> : null}
-                    {a.type === 'confirm' ? <span className="chip soon">Simulated</span> : null}
+                    {a.type === 'confirm' ? <span className="chip soon">Payment</span> : null}
                     {a.type === 'deadline' ? <span className="chip soon">7-day check</span> : null}
                   </div>
                 </button>

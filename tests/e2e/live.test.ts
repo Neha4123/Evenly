@@ -80,15 +80,14 @@ describe('Live notifications', () => {
     const again = (await a.group(g.gid))!.expenses.find((e) => e.id === cab.id)!;
     ok(await a.ops(g.gid, [{ ...cab, amount: 80000, shares: { me: 40000, [bm]: 40000 }, cancelled: true, ver: again.editedAt || 0 }])); await toast(B, /cancelled “Cab”/); await quiet(B);
   });
-  it('LIV-05 a simulated settlement and its confirmation reach the other person, labelled as simulated, and both balances follow', async () => {
-    const p = payment(bm, 'me', 4000); ok(await b.ops(g.gid, [p])); await toast(A, /simulated a settlement of ₹40/); await quiet(A);
-    ok(await a.ops(g.gid, [{ ...p, status: 'confirmed' }])); await toast(B, /confirmed your simulated settlement of ₹40/); await quiet(B);
+  it('LIV-05 a payment marked as paid and its confirmation reach the other person, and both balances follow', async () => {
+    const p = payment(bm, 'me', 4000); ok(await b.ops(g.gid, [p])); await toast(A, /marked ₹40 as paid/); await quiet(A);
+    ok(await a.ops(g.gid, [{ ...p, status: 'confirmed' }])); await toast(B, /confirmed your payment of ₹40/); await quiet(B);
     for (const x of [A, B]) { await x.locator('.nav button').nth(1).click(); await x.getByText('Goa Trip').first().click(); await x.getByText('₹60').first().waitFor(); }
   });
   it('LIV-06 a reminder sent in Evenly reaches only the person reminded, and only once a day', async () => {
     await A.goto(`${SITE}/assistant/remind`); await A.getByRole('button', { name: 'Write the reminder' }).click();
-    await A.getByText(/please don’t send real money/).waitFor();
-    await A.getByRole('button', { name: 'Send in Evenly' }).click(); await toast(B, /sent you a friendly test reminder about ₹60/); await quiet(B);
+    await A.getByRole('button', { name: 'Send in Evenly' }).click(); await toast(B, /sent you a friendly reminder about ₹60/); await quiet(B);
     await A.getByText(/already sent a reminder today/).first().waitFor(); assert.ok(await A.getByRole('button', { name: 'Send in Evenly' }).isDisabled());
     assert.equal(sql(`select count(*) from reminders where group_id='${g.gid}'`), '1');
   });
@@ -101,7 +100,7 @@ describe('Live notifications', () => {
     await ask(); await wait(500); ok(await a.rpc('answer_request', { p_req_id: id(), p_accept: true })); await toast(D, /let into Goa Trip/); await D.getByText('Accepted').first().waitFor(); await quiet(D);
   });
   it('LIV-08 muted: the notification still comes, the sound does not, also after a refresh; unmuted it is back', async () => {
-    await B.goto(`${SITE}/profile/settings`); await B.locator('#pref-sound').click({ force: true }); await wait(800); await B.reload(); await B.locator('#pref-sound').waitFor(); await wait(2500); await B.locator('.testbar').click({ force: true });
+    await B.goto(`${SITE}/profile/settings`); await B.locator('#pref-sound').click({ force: true }); await wait(800); await B.reload(); await B.locator('#pref-sound').waitFor(); await wait(2500); await B.mouse.click(4, 4);
     ok(await a.ops(g.gid, [expense('me', 1000, { me: 500, [bm]: 500 }, { desc: 'Tea' })])); await toast(B, /“Tea”/); await wait(500); assert.equal(await chimes(B), 0); await quiet(B);
     if (process.env.SHOTS) { await B.locator('#pref-sound').scrollIntoViewIfNeeded(); await B.screenshot({ path: `${process.env.SHOTS}/sound-settings.png` }); }
     await B.locator('#pref-sound').click({ force: true }); await wait(500);
@@ -115,7 +114,7 @@ describe('Live notifications', () => {
   it('LIV-10 in the background it is shown once on the device, and not doubled with the app’s own sound', async () => {
     const B2 = await person(b, 'Bala', 'granted'); await wait(3000); await hide(B2, true); const before = await chimes(B2);
     ok(await a.ops(g.gid, [expense('me', 1000, { me: 500, [bm]: 500 }, { desc: 'Lunch' })])); await wait(3000);
-    const shown = await B2.evaluate(() => (window as any).shown); assert.equal(shown.length, 1); assert.match(shown[0], /Test Mode: Asha|Test Mode: A added “Lunch”/); assert.equal(await chimes(B2), before);
+    const shown = await B2.evaluate(() => (window as any).shown); assert.equal(shown.length, 1); assert.match(shown[0], /Evenly: A(sha)? added “Lunch”/); assert.equal(await chimes(B2), before);
     await B2.context().close();
   });
   it('LIV-11 read and unread can be switched, and the count follows', async () => {

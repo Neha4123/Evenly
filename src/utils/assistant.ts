@@ -93,8 +93,8 @@ function bullets(lines: string[]): string {
 
 const late = (p: PairSummary) => (p.state === 'overdue' ? `, day ${p.days}` : '');
 function claimNote({ p }: Row): string {
-  if (p.inClaim > 0) return ` ${first(p.name)} marked ${fmt(p.inClaim)} as paid (simulated). It counts once you confirm it.`;
-  if (p.outClaim > 0) return ` You marked ${fmt(p.outClaim)} as paid (simulated). It is waiting for ${first(p.name)} to confirm.`;
+  if (p.inClaim > 0) return ` ${first(p.name)} marked ${fmt(p.inClaim)} as paid. It counts once you confirm it.`;
+  if (p.outClaim > 0) return ` You marked ${fmt(p.outClaim)} as paid. It is waiting for ${first(p.name)} to confirm.`;
   return '';
 }
 function personLine({ g, p }: Row): string {
@@ -253,13 +253,13 @@ export function answerLocally(
   if ((asksHow && /\b(settle|pay|mark|confirm)\b/.test(low)) || /^settle up[.!?]?$/.test(low)) {
     return say(
       TEST_MODE
-        ? 'Open the group and tap “Simulate Settlement” next to your friend. No real money moves in test mode. It counts as settled once they confirm it.'
+        ? 'Open the group and tap “Mark as paid” next to your friend. Evenly only keeps the record and does not move money. It counts as settled once they confirm it.'
         : 'Pay your friend in your UPI app or in cash, then open the group and tap “Mark as paid”. It counts as settled once they confirm it.'
     );
   }
   if (command && !asksHow) {
     return say(
-      'I can only read your records, so nothing was changed. Open the group to add an expense, simulate a settlement, or confirm one a friend simulated.'
+      'I can only read your records, so nothing was changed. Open the group to add an expense, mark something as paid, or confirm what a friend marked.'
     );
   }
 
@@ -355,9 +355,9 @@ export function answerLocally(
   const oweText = () => `You owe ${fmt(sum(owe))}${inWhere}:\n${bullets(owe.map(short))}`;
 
   if (intent === 'confirm') {
-    const mine = rows.filter((x) => x.p.inClaim > 0).map((x) => `${x.p.name} marked ${fmt(x.p.inClaim)} as paid (simulated)${place(x)}`);
+    const mine = rows.filter((x) => x.p.inClaim > 0).map((x) => `${x.p.name} marked ${fmt(x.p.inClaim)} as paid${place(x)}`);
     const theirs = rows.filter((x) => x.p.outClaim > 0).map((x) => `${fmt(x.p.outClaim)} to ${x.p.name}${place(x)}`);
-    if (!mine.length && !theirs.length) return done(`No simulated settlements are waiting for confirmation${inWhere}.`);
+    if (!mine.length && !theirs.length) return done(`No payments are waiting for confirmation${inWhere}.`);
     return done([
       mine.length ? `Waiting for you to confirm:\n${bullets(mine)}` : 'Nothing is waiting for you to confirm.',
       theirs.length ? `Waiting for others to confirm:\n${bullets(theirs)}` : '',

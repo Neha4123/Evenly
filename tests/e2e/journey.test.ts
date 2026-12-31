@@ -27,7 +27,6 @@ async function person(n: string) {
 }
 async function register(p: Page, n: string, name: string) {
   await p.goto(`${SITE}/signup`);
-  await p.getByText('Test Evenly with your friends. All payments are simulated, and no real money will be transferred.').waitFor();
   await p.fill('#auth-name', name); await p.fill('#auth-email', mail(n)); await p.fill('#auth-pw', PASS);
   const send = p.getByRole('button', { name: 'Create account & send code' });
   await send.click(); await p.waitForTimeout(300);
@@ -125,40 +124,37 @@ describe('Acceptance journey', () => {
   });
   step('E2E-07 A cannot mark 5,000 as paid, marks 400, is not offered it again, B confirms, the balance is zero for both', async () => {
     for (const amount of ['5000', '400']) {
-      await open(A, `/groups/${gid}`); await A.getByRole('button', { name: 'Simulate Settlement', exact: true }).first().click(); await A.waitForTimeout(200);
-      await A.getByText('This is a simulated settlement. No money will be transferred. Would you like to continue?').waitFor();
+      await open(A, `/groups/${gid}`); await A.getByRole('button', { name: 'Mark as paid', exact: true }).first().click(); await A.waitForTimeout(200);
+      await A.getByText('This only keeps the record. Evenly does not move any money. Would you like to continue?').waitFor();
       if (amount === '400') await shot(A, 'simulate');
       assert.equal(db(`select count(*) from settlements where group_id='${gid}'`), '0', 'saved before the question was answered');
       await A.locator('.panel input').first().fill(amount); await A.locator('.panel button.btn').first().click();
       if (amount === '5000') await A.getByText('Only ₹400 is still owed').first().waitFor();
     }
     await until('the payment', () => db(`select count(*) from settlements where group_id='${gid}'`) === '1');
-    await open(A, `/groups/${gid}`); assert.equal(await A.getByRole('button', { name: 'Simulate Settlement', exact: true }).count(), 0);
+    await open(A, `/groups/${gid}`); assert.equal(await A.getByRole('button', { name: 'Mark as paid', exact: true }).count(), 0);
     assert.equal(db(`select count(*)||' '||min(status) from settlements where group_id='${gid}'`), '1 claimed');
     await open(B, `/groups/${gid}`); await B.getByText('₹400').first().waitFor(); await shot(B, 'confirm');
-    await B.getByRole('button', { name: 'Confirm settlement' }).dblclick();
+    await B.getByRole('button', { name: 'Confirm received' }).dblclick();
     await until('confirmed', () => db(`select status from settlements where group_id='${gid}'`) === 'confirmed');
     await open(A, `/groups/${gid}`); await A.reload(); await A.waitForLoadState('networkidle');
-    assert.equal(await A.getByRole('button', { name: 'Simulate Settlement', exact: true }).count(), 0);
-    assert.equal(await B.getByRole('button', { name: 'Confirm settlement' }).count(), 0);
+    assert.equal(await A.getByRole('button', { name: 'Mark as paid', exact: true }).count(), 0);
+    assert.equal(await B.getByRole('button', { name: 'Confirm received' }).count(), 0);
   });
-  step('E2E-16 the settlement is in the group history as simulated, and marked so in the database', async () => {
-    for (const p of [A, B]) { await open(p, `/groups/${gid}`); await p.getByText('Simulated Settlement ·').first().waitFor(); }
+  step('E2E-16 the payment is in the group history, and marked as simulated in the database only', async () => {
+    for (const p of [A, B]) { await open(p, `/groups/${gid}`); await p.getByText('Settlement activity').first().waitFor(); }
     await shot(A, 'history');
     assert.equal(db(`select bool_and(simulated) from settlements where group_id='${gid}'`), 't');
     assert.equal(db(`select bool_and(simulated) from expenses where group_id='${gid}'`), 't');
   });
-  step('E2E-17 every screen says Test Mode, also after a refresh, and none has a payment link or a UPI ID', async () => {
+  step('E2E-17 no screen has a payment link or a UPI ID, also after a refresh, and none mentions testing or simulation', async () => {
     db(`insert into member_contacts (group_id, member_id, upi, phone) select group_id, id, 'bala@okbank', '' from members where group_id='${gid}' and name='Bala' on conflict (group_id, member_id) do update set upi = excluded.upi`);
     const phone = A.viewportSize()!;
     for (const size of [phone, { width: 1280, height: 800 }]) {
       await A.setViewportSize(size);
       for (const path of ['/', '/groups', `/groups/${gid}`, `/groups/${gid}/members`, `/groups/${gid}/add`, '/settle', '/profile', '/profile/settings', '/profile/plus', '/assistant', '/alerts']) {
         await open(A, path); await A.reload(); await A.waitForLoadState('networkidle');
-        const label = A.getByText('Test Mode — No real money involved');
-        assert.ok(await label.isVisible(), `no label on ${path}`);
-        await A.evaluate(() => scrollTo(0, 9999)); await A.waitForTimeout(60);
-        assert.ok(await label.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight; }), `label scrolled away on ${path}`);
+        assert.ok(!/simulat|test mode|testing|real money/i.test(await A.locator('body').innerText()), `testing is mentioned on ${path}`);
         const page = await A.content();
         assert.ok(!/upi:\/\/|bala@okbank|UPI ID|Pay via|GPay|PhonePe|Paytm/i.test(page), `payment detail on ${path}: ${page.match(/.{30}(upi:\/\/|bala@okbank|UPI ID|Pay via|GPay|PhonePe|Paytm).{30}/i)?.[0]}`);
         assert.ok(await A.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `sideways scroll on ${path}`);

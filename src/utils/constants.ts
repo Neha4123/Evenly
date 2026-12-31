@@ -9,7 +9,7 @@ export const TONES: Record<ToneKey, string> = {
 
 export const PREF_LABELS: Record<string, string> = {
   expense: 'Expenses',
-  confirm: TEST_MODE ? 'Simulated settlements' : 'Payments',
+  confirm: 'Payments',
   reminder: 'Still to pay',
   deadline: '7-day reminders',
   invite: 'Friends joining',

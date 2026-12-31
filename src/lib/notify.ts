@@ -78,7 +78,7 @@ export async function showOnDevice(text: string, key: string, silent: boolean): 
   try {
     await navigator.serviceWorker.register('/sw.js');
     const reg = await navigator.serviceWorker.ready;
-    await reg.showNotification('Evenly · Test Mode', { body: text, tag: key, silent, icon: '/evenly-logo.svg' });
+    await reg.showNotification('Evenly', { body: text, tag: key, silent, icon: '/evenly-logo.svg' });
     return true;
   } catch {
     return false;

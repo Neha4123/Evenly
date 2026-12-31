@@ -92,7 +92,7 @@ export function AssistantScreen() {
           <div className="thread" role="log" aria-live="polite" aria-label="Conversation">
             {route.chat.length === 0 ? (
               <div className="bub bot">
-                Ask about your open balances, overdue items, or simulated settlements waiting for confirmation.
+                Ask about your open balances, overdue items, or payments waiting for confirmation.
               </div>
             ) : (
               route.chat.map((msg, i) => {
@@ -144,7 +144,7 @@ export function AssistantScreen() {
         <div className="stack">
           {targets.length === 0 ? (
             <Card>
-              <p className="muted">There is nothing to remind anyone about right now. Simulated settlements wait for you to confirm them.</p>
+              <p className="muted">There is nothing to remind anyone about right now. Payments marked as paid wait for you to confirm them.</p>
             </Card>
           ) : (
             <Card className="ai stack">
