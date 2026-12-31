@@ -189,6 +189,36 @@ describe('Reminders', () => {
   });
 });
 
+describe('Due dates and who can see what', () => {
+  it('gives the last day for what is open instead of the payment history', () => {
+    for (const q of ['When do I need to pay?', 'When is my payment due?', 'By when should I pay?', 'How many days do I have left to pay?', 'When do I have to settle up?', 'What is my deadline?']) {
+      const a = ask(q);
+      assert.equal(a.sure, true, q);
+      assert.match(a.text, /You owe Tara ₹670 in .*due by/, q);
+    }
+    for (const q of ['When do I need to pay?', 'By when should I pay?']) assert.doesNotMatch(ask(q).text, /owes you/, q);
+    const k = ask('When is Kabir due to pay me?').text;
+    assert.match(k, /Kabir owes you ₹2,610/); assert.doesNotMatch(k, /Rohan|Tara/);
+    assert.match(ask('How many days are left?').text, /days? left/);
+  });
+  it('says so when nothing is due', () => {
+    const none = groups.map((g) => ({ ...g, expenses: [], settlements: [] }));
+    assert.match(ask('When do I need to pay?', null, none).text, /do not owe anyone right now, so there is no due date/);
+  });
+  it('still tells past payments, the 7-day rule and how to settle', () => {
+    assert.doesNotMatch(ask('When did Meera pay me?').text, /due by/);
+    assert.match(ask('What happens after 7 days?').text, /7-day window/);
+    assert.match(ask('How do I settle up?').text, /Mark as paid/);
+  });
+  it('answers who can see my email with a yes or no, not with the email', () => {
+    const me2 = { joinedAt: now, email: 'asha@example.com', name: 'Asha' };
+    const a = (q: string) => answerLocally(q, groups, me, null, now, me2).text;
+    for (const q of ['Can Kabir see my email?', 'Is my email visible to others?', 'Who can see my email address?']) { assert.match(a(q), /^(No\. )?Evenly does not show your email/, q); assert.doesNotMatch(a(q), /asha@/); }
+    assert.match(a('Can my friends see my phone number?'), /if one is saved there/);
+    assert.match(a('What is my email?'), /asha@example\.com/); assert.match(a('Show me my email'), /asha@example\.com/);
+  });
+});
+
 describe('Small helpers', () => {
   it('cuts long answers at a sentence', () => {
     const t = clip('One sentence here. '.repeat(60));

@@ -1,7 +1,7 @@
 import type { Group, PairSummary, ToneKey } from '../types/evenly';
 import { reminderPayLine, TEST_MODE } from './testing';
 import { computeShares, fmt, live, pairs, toPaise } from './ledger';
-import { type Account, answerAccount, answerHelp, asksWhenIJoined, helpOn } from './assistantHelp';
+import { type Account, answerAccount, answerHelp, answerWhoSees, asksWhenIJoined, fullDate, helpOn } from './assistantHelp';
 import { answerRecords, expensesNamed } from './assistantRecords';
 
 /*
@@ -93,6 +93,32 @@ function bullets(lines: string[]): string {
   const shown = lines.slice(0, 8).map((l) => `• ${l}`);
   if (lines.length > 8) shown.push(`…and ${lines.length - 8} more. Open Settle up to see them all.`);
   return shown.join('\n');
+}
+
+/** "When do I need to pay?", "How many days are left?", "When is Kabir due to pay me?" */
+const asksDue = (low: string): boolean =>
+  !/\bwhen (did|have|has|was|were)\b|\b(reminders?|remind|confirm\w*|join\w*|wait|plus|happens?|expens\w*|bills?)\b/.test(low) &&
+  (/\b(when|by when|what (date|day)|how (long|soon))\b.*\b(do|does|should|must|will|would|can|is|are|need|have)\b.*\b(pay|repay|settle|due)\b/.test(low) ||
+    /\bdue (date|day|by|on)\b|\bdeadline\b|\blast (day|date) (to|for)\b/.test(low) ||
+    /\bhow (many days|much time|long)\b.*\b(left|remain\w*|(do|have) i (have|got))\b/.test(low) ||
+    /\bdays? (left|remaining)\b/.test(low));
+
+/** The last day for each open balance. */
+function answerDue(low: string, rows: Row[], inWhere: string): string {
+  const toMe = /\b(pay|pays|owe|owes|repay)( \w+)? me\b|\bowed to me\b/.test(low);
+  const byMe = !toMe && /\b(do|should|must|will|can|have) i\b|\bi (have|need|must|should|owe)\b|\bmy (payments?|dues?|debts?|share)\b/.test(low);
+  const mine = rows.filter((x) => (toMe ? x.p.net > 0 : byMe ? x.p.net < 0 : x.p.net !== 0)).sort((a, b) => a.p.dueAt - b.p.dueAt);
+  if (!mine.length) {
+    return `${toMe ? 'Nobody owes you anything' : byMe ? 'You do not owe anyone' : 'Nothing is open'} right now${inWhere}, so there is no due date. Every new balance has 7 days to settle.`;
+  }
+  const line = (x: Row) => {
+    const { p, g } = x;
+    const when = p.state === 'overdue'
+      ? `was due by ${fullDate(p.dueAt)}, now past 7 days`
+      : `due by ${fullDate(p.dueAt)}, ${p.dueIn <= 0 ? 'which is today' : p.dueIn === 1 ? '1 day left' : `${p.dueIn} days left`}`;
+    return `${p.net < 0 ? `You owe ${p.name}` : `${p.name} owes you`} ${fmt(Math.abs(p.net))}${inWhere ? '' : ` in ${g.name}`}, ${when}.${claimNote(x)}`;
+  };
+  return `${mine.length === 1 ? line(mine[0]) : bullets(mine.map(line))}\nNothing is charged after that.`;
 }
 
 const late = (p: PairSummary) => (p.state === 'overdue' ? `, day ${p.days}` : '');
@@ -249,11 +275,14 @@ export function answerLocally(
   }
   // "When did I join" is about the account, unless a group is named.
   const aGroup = groups.some((g) => hasWord(q, g.name)) || (/\bgroup\b/.test(low) && !/\bevenly\b/.test(low));
+  const seen = answerWhoSees(low);
+  if (seen) return say(seen);
   if (!(aGroup && asksWhenIJoined(low))) {
     const mine = answerAccount(low, account, now);
     if (mine) return say(mine);
   }
-  const help = answerHelp(low);
+  const due = groups.length > 0 && asksDue(low);
+  const help = due ? null : answerHelp(low);
   if (help) return say(help);
   const split = answerSplit(q, groups, meOf);
   if (split) return split;
@@ -301,6 +330,12 @@ export function answerLocally(
   const named = names.filter((n) => hasWord(withoutGroup, n));
   const people = named.length ? named : names.filter((n) => hasWord(withoutGroup, first(n)));
   let name: string | undefined = people[0];
+
+  if (due && people.length < 2) {
+    const rows = rowsOf(scopeFor(group, groups), meOf, now).filter((x) => !name || same(x.p.name, name));
+    if (name && !rows.some((x) => x.p.net)) return say(`Nothing is open between you and ${name}${group ? ` in ${group.name}` : ''}, so there is no due date.`, { intent: 'balance', groupId: group?.id, name });
+    return say(answerDue(low, rows, group ? ` in ${group.name}` : ''), { intent: 'balance', groupId: group?.id, name });
+  }
 
   const intentOf = (): Intent | null => {
     if (/\bconfirm(?! my)|\bwaiting\b|\bpending (payment|confirmation)|\bclaim/.test(low)) return 'confirm';
