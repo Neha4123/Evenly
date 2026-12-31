@@ -27,7 +27,7 @@ async function person(n: string) {
 }
 async function register(p: Page, n: string, name: string) {
   await p.goto(`${SITE}/signup`);
-  await p.fill('#auth-name', name); await p.fill('#auth-email', mail(n)); await p.fill('#auth-pw', PASS);
+  await p.fill('#auth-name', name); await p.fill('#auth-email', mail(n)); await p.fill('#auth-phone', `98111222${n.charCodeAt(0) % 100}`); await p.fill('#auth-pw', PASS);
   const send = p.getByRole('button', { name: 'Create account & send code' });
   await send.click(); await p.waitForTimeout(300);
   assert.match(p.url(), /signup/, 'sign-up is possible without agreeing');

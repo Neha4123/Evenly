@@ -191,7 +191,8 @@ export function HomeScreen() {
 
       <JoinRequestsBanner
         requests={requests}
-        onAccept={(r) => void answerJoinRequest(r.id, true)}
+        groups={data.groups}
+        onAccept={(r, memberId) => void answerJoinRequest(r.id, true, memberId)}
         onDecline={(r) => void answerJoinRequest(r.id, false)}
       />
 

@@ -28,6 +28,7 @@ import {
   buildAccountDeletionMailto,
   SUPPORT_EMAIL,
 } from '../../utils/legal';
+import { requirePhone } from '../../utils/onboarding';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { RubberSegment, SpringCheck, SquishSwitch } from '../ui/MotionBits';
 import { Card, FieldError, Icon, Modal, ProfileBack, SectionTitle, Title, DeviceNotifications } from '../ui/Shared';
@@ -136,10 +137,15 @@ export function SettingsScreen() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const phoneCheck = requirePhone(phone);
+    if (phoneCheck.error) {
+      setErr(phoneCheck.error);
+      return;
+    }
     const resErr = updateProfile({
       name: name.trim() || 'Friend',
       upi: upi.trim(),
-      phone: phone.trim(),
+      phone: phoneCheck.e164,
       avatar: { k: avatarK },
     });
     setErr(resErr);
@@ -186,7 +192,7 @@ export function SettingsScreen() {
             </div>
           )}
           <div className="field">
-            <label htmlFor="prof-phone">WhatsApp number (optional)</label>
+            <label htmlFor="prof-phone">WhatsApp number</label>
             <input
               id="prof-phone"
               type="tel"

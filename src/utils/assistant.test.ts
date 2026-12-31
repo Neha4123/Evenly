@@ -97,7 +97,7 @@ describe('Assistant answers from the records', () => {
   });
   it('explains how to use Evenly, with or without groups', () => {
     const cases: Array<[string, RegExp]> = [
-      ['How do I create a group?', /“Create group”/], ['how do I join a group', /8-character/], ['How do I invite friends?', /“Invite”/],
+      ['How do I create a group?', /“Create group”/], ['how do I join a group', /8-character/], ['How do I invite friends?', /“\+ Add”/],
       ['how to add an expense', /Save expense/], ['what are the ways to split a bill', /by percentage/], ['can I scan a bill?', /Scan bill photo/],
       ['how do I remove a friend from a group', /Has left the group/], ['How do I delete my account?', /Delete my account/], ['I forgot my password', /Forgot password/],
       ['Can I pay with UPI?', /does not move money/], ['can I pay half', /settle a part/], ['Is Evenly free?', /free/], ['What is Evenly?', /shared costs/],

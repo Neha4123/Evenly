@@ -143,6 +143,22 @@ export function waUrl(phone: string, text: string): string {
   return `https://wa.me/${cleaned}?text=${encodeURIComponent(safeText)}`;
 }
 
+/** The welcome message for one friend. It works for people who have never used Evenly. */
+export function inviteText(p: { friend?: string; sender?: string; group: string; code: string; origin: string }): string {
+  const hi = p.friend ? `Hi ${p.friend}!` : 'Hi!';
+  const from = p.sender ? ` This is ${p.sender}.` : '';
+  return [
+    `${hi}${from} Welcome to our group “${p.group}” on Evenly, where we keep shared bills clear.`,
+    `Join here: ${p.origin}/#join=${p.code}`,
+    `Invite code: ${formatCode(p.code)}`,
+    'New to Evenly? The same link lets you create an account first.',
+  ].join('\n\n');
+}
+
+export function inviteOpen(g: { code?: string | null; invite?: boolean; inviteUntil?: number | null }, now = Date.now()): boolean {
+  return Boolean(g.code) && g.invite !== false && (!g.inviteUntil || g.inviteUntil > now);
+}
+
 export function waShareUrl(text: string): string {
   const safeText = String(text || '').slice(0, 1500);
   return `https://wa.me/?text=${encodeURIComponent(safeText)}`;

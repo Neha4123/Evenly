@@ -11,6 +11,7 @@ import {
   getResendRemainingSec,
   isSafePublicHttpsUrl,
   normalizeOptionalPhone,
+  requirePhone,
   sanitizeOtpDigit,
   validateOtpCode,
   validateWhatsAppConsentUpdate,
@@ -106,5 +107,16 @@ describe('Evenly onboarding, OTP & notification helpers', () => {
       validateWhatsAppConsentUpdate({ whatsappEnabled: true, phone: '98765 43210' }).phoneE164,
       '+919876543210'
     );
+  });
+});
+
+describe('A number for everyone', () => {
+  it('asks for a number and refuses what is not a mobile number', () => {
+    assert.match(requirePhone('').error, /Enter your WhatsApp number/);
+    assert.match(requirePhone('  ', 'their').error, /Enter their WhatsApp number/);
+    assert.ok(requirePhone('12345 67890').error);
+    assert.ok(requirePhone('98765').error);
+    assert.equal(requirePhone('098765 43210').e164, '+919876543210');
+    assert.equal(requirePhone('+44 7700 900123').e164, '+447700900123');
   });
 });
