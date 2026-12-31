@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import {
   changeDraftMode,
   closeSheet,
+  meOf,
   patchDraft,
   reopenExpenseFromUrl,
   runAiParseExpense,
@@ -65,6 +66,11 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
     preview?.shares
       ? activeMembers.map((m) => preview.shares![m.id] || 0)
       : activeMembers.map(() => 1);
+
+  // A bill that only its payer shares changes no balance. That is allowed, but easily done by accident.
+  const sharing = Object.entries(preview?.shares || {}).filter(([, v]) => v > 0).map(([id]) => id);
+  const payer = members.find((m) => m.id === draft.paidBy);
+  const payerAlone = Boolean(payer) && sharing.length === 1 && sharing[0] === draft.paidBy;
 
   const toggleMember = (id: string) => {
     const cur = draft.parts[id];
@@ -480,6 +486,13 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
         )}
 
         {preview?.error ? <p className="small owe">{preview.error}</p> : null}
+        {payerAlone ? (
+          <p className="small" role="status">
+            {members.length === 1
+              ? 'You are the only person in this group, so nobody will owe you for this. Add your friends to the group first to split it.'
+              : `Only ${payer!.id === meOf(group) ? 'you are' : `${payer!.name} is`} part of this, so nobody will owe anything. Choose who else was part of it above to split it.`}
+          </p>
+        ) : null}
       </Card>
 
       {showAmountError ? null : <FieldError message={draft.error} />}

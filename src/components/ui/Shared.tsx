@@ -602,7 +602,7 @@ export function ExpenseList({
                 ) : e.disputed?.[me] ? (
                   <span className="chip over">Disputed</span>
                 ) : delta === 0 ? (
-                  <span className="small muted">Not involved</span>
+                  <span className="small muted">{e.paidBy === me ? 'Only your share' : 'Not involved'}</span>
                 ) : (
                   <>
                     <Amount value={delta} />
