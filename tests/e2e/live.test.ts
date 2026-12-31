@@ -16,7 +16,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Signs in through the page. Every sound and device notification is counted, not just assumed. */
 async function person(u: User, name: string, permission = 'default') {
-  sql(`insert into private_docs (user_id, doc_id, data) values ('${u.id}', 'profile', '{"name":"${name}","onboarded":true}') on conflict do nothing`);
+  sql(`insert into private_docs (user_id, doc_id, data) values ('${u.id}', 'profile', '{"name":"${name}","onboarded":true,"plusPop":${Date.now()}}') on conflict do nothing`);
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   await ctx.addInitScript('globalThis.__name = (f) => f'); // a helper the test compiler adds
   await ctx.addInitScript((perm) => {
@@ -37,7 +37,7 @@ async function person(u: User, name: string, permission = 'default') {
 }
 const chimes = (p: Page) => p.evaluate(() => (window as any).notes / 2);
 const toast = async (p: Page, text: RegExp, ms = 5000) => { const t = p.locator('.livetoast', { hasText: text }); await t.waitFor({ timeout: ms }); };
-const quiet = async (p: Page) => { await p.locator('.livetoast').getByLabel('Dismiss notification').click().catch(() => {}); };
+const quiet = async (p: Page) => { await p.locator('.livetoast').getByLabel('Dismiss notification').click({ timeout: 1000 }).catch(() => {}); };
 const ok = (r: { status: number; body: any }) => assert.ok(r.status < 400, JSON.stringify(r.body));
 const hide = (p: Page, on: boolean) => p.evaluate((v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, on);
 
@@ -49,7 +49,9 @@ before(async () => {
   g = await makeGroup(a, [b], 'Goa Trip'); bm = g.m[1];
   ok(await a.ops(g.gid, [expense('me', 20000, { me: 10000, [bm]: 10000 }, { desc: 'Old bill' })]));
   [A, B, D] = await Promise.all([person(a, 'Asha'), person(b, 'Bala'), person(d, 'Dev')]);
-  await wait(3500); // the live connection has to be up
+  // The live service sets itself up when the first person connects.
+  for (let i = 0; i < 60 && sql(`select count(*) from pg_replication_slots where plugin='wal2json' and active`) !== '1'; i++) await wait(500);
+  await wait(3000);
 });
 after(async () => { await browser?.close(); server?.kill(); });
 

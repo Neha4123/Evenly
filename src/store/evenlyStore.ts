@@ -1121,7 +1121,7 @@ function stopLive() {
   announced = null;
   liveAgain = false;
   if (toastTimer) clearTimeout(toastTimer);
-  if (state.toast || state.myRequests.length) state = { ...state, toast: null, myRequests: [] };
+  if (state.toast) state = { ...state, toast: null };
 }
 
 /** Keeps the last few account events, such as a new password, in the notification history. */
@@ -1627,6 +1627,7 @@ async function runInitialBoot(forceRetry = false): Promise<void> {
             ...state,
             data: createEmptyData(),
             requests: [],
+            myRequests: [],
             draft: null,
             userId: null,
             userEmail: null,
@@ -2034,6 +2035,7 @@ export async function signOutAccount() {
     ...state,
     data: createEmptyData(),
     requests: [],
+    myRequests: [],
     draft: null,
     userId: null,
     userEmail: null,
