@@ -48,9 +48,7 @@ export function ExpenseDetailScreen({ groupId, expenseId }: { groupId: string; e
   const adder = memberOf(group, exp.by || exp.paidBy);
   const isOwner = !isSupabaseConfigured || !userId || !group.owner || group.owner === userId;
   const canManage = isOwner || exp.paidBy === me || adder.id === me;
-  const isShared = group.members.filter((m) => m.uid).length > 1;
   const myDisputed = Boolean(exp.disputed?.[me]);
-  const hasMyShare = Boolean(exp.shares[me]);
 
   return (
     <div className="sheet stack">
@@ -126,15 +124,6 @@ export function ExpenseDetailScreen({ groupId, expenseId }: { groupId: string; e
 
       {!exp.cancelled ? (
         <div className="stack" style={{ gap: 10 }}>
-          {isShared && hasMyShare && exp.paidBy !== me ? (
-            <button
-              type="button"
-              className="btn ghost wide"
-              onClick={() => toggleDisputeExpense(group.id, exp.id, true)}
-            >
-              This is wrong (dispute my share)
-            </button>
-          ) : null}
           {myDisputed ? (
             <button
               type="button"

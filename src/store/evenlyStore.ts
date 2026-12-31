@@ -807,6 +807,7 @@ async function syncGroupToSupabase(next: Group) {
   if (!prev) return;
   const ops = diffGroup(prev, next);
   if (!ops.length) return;
+  const retrying = state.syncState === 'offline' || state.syncState === 'error';
   state = { ...state, syncState: 'saving', syncError: '' };
   emit();
   try {
@@ -858,11 +859,27 @@ async function syncGroupToSupabase(next: Group) {
     state = {
       ...state,
       syncState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
-      syncError: 'Could not save your latest change to the server. Please check your connection and try again.',
+      syncError: 'Not saved yet. Keep Evenly open: it is sent by itself when the connection is back.',
     };
-    setFlash(state.syncError);
+    if (!retrying) setFlash(state.syncError);
   }
   emit();
+}
+
+/** Sends again what could not be saved before, for example while offline. True when nothing is left to send. */
+async function sendUnsaved(): Promise<boolean> {
+  if (state.syncState !== 'offline' && state.syncState !== 'error') return true;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  const waiting = state.data.groups.filter((g) => lastSyncedGroups[g.id] && diffGroup(lastSyncedGroups[g.id], g).length);
+  if (waiting.length) {
+    waiting.forEach(enqueueGroupSync);
+    await Promise.all(waiting.map((g) => groupSyncQueues[g.id]));
+    if (state.syncError) return false;
+    if (state.route.flash.startsWith('Not saved yet')) setFlash('Connected again. Your changes are saved.');
+    return true;
+  }
+  state = { ...state, syncState: 'saved', syncError: '' };
+  return true;
 }
 
 async function syncProfileToSupabase() {
@@ -1076,8 +1093,9 @@ async function refreshLive(): Promise<void> {
   const uidNow = state.userId;
   if (!supabase || !uidNow || uidNow !== liveUser || state.samplePreviewActive) return;
   liveBusy = true;
-  const groupsNow = state.data.groups;
   try {
+    if (!(await sendUnsaved())) return;
+    const groupsNow = state.data.groups;
     const [groups, reqRes, myRequests] = await Promise.all([fetchGroups(uidNow), loadJoinRequests(uidNow), loadMyRequests()]);
     if (state.userId !== uidNow) return;
     if (!reqRes.error) state = { ...state, requests: toJoinRequests(reqRes.data || [], groups || state.data.groups) };
