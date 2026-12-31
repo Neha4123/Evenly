@@ -12,12 +12,11 @@ export function FocusIn({ text, className = '' }: { text: string; className?: st
   return (
     <span className={`focusin ${className}`}>
       {words.map((w, i) => (
-        <span
-          key={`${w}-${i}`}
-          style={{ animationDelay: `${Math.min(i * 45, 240)}ms`, marginRight: i < words.length - 1 ? '0.26em' : 0 }}
-        >
-          {w}
-        </span>
+        <React.Fragment key={`${w}-${i}`}>
+          <span style={{ animationDelay: `${Math.min(i * 45, 240)}ms` }}>{w}</span>
+          {/* A real space, so screen readers and copied text keep the words apart */}
+          {i < words.length - 1 ? ' ' : null}
+        </React.Fragment>
       ))}
     </span>
   );
