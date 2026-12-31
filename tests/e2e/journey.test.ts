@@ -84,10 +84,15 @@ describe('Acceptance journey', () => {
     await open(A, '/');
     for (let i = 0; i < 2; i++) { await A.getByRole('button', { name: 'Let them in' }).first().click(); await until('member', () => db(`select count(*) from members where group_id='${gid}' and uid is not null`) === String(i + 2)); await A.waitForTimeout(700); }
   });
-  step('E2E-04 A adds Dinner of 1,200 paid by B; a zero amount is refused first', async () => {
+  step('E2E-04 A adds Dinner of 1,200 paid by B; bad amounts are refused first, each with its message', async () => {
     await open(A, `/groups/${gid}/add`);
-    await A.fill('#exp-desc', 'Dinner <img src=x onerror=alert(1)>'); await A.getByLabel('Total amount in rupees').fill('0');
-    const save = A.locator('button.btn.wide').last(); await save.click(); await A.waitForTimeout(300);
+    await A.fill('#exp-desc', 'Dinner <img src=x onerror=alert(1)>'); const total = A.getByLabel('Total amount in rupees');
+    const save = A.locator('button.btn.wide').last();
+    for (const [typed, message] of [['', 'Enter a bill amount.'], ['0', 'Enter a bill amount greater than ₹1.'], ['1', 'Enter a bill amount greater than ₹1.'], ['-50', 'Enter a bill amount greater than ₹1.'], ['12.345', 'Enter a valid bill amount.'], ['12abc', 'Enter a valid bill amount.'], ['1e5', 'Enter a valid bill amount.']]) {
+      await total.fill(typed); await save.click(); await A.getByText(message, { exact: true }).waitFor();
+      assert.ok(await A.getByText(message, { exact: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 80; }), `not in view: ${message}`);
+    }
+    await shot(A, 'amount-refused');
     assert.equal(db(`select count(*) from expenses where group_id='${gid}'`), '0');
     await A.getByLabel('Total amount in rupees').fill('1200'); await A.selectOption('#exp-paidby', { label: 'Bala' });
     await save.dblclick();
@@ -119,6 +124,17 @@ describe('Acceptance journey', () => {
     await open(A, `/groups/${gid}`); await A.reload(); await A.waitForLoadState('networkidle');
     assert.equal(await A.getByRole('button', { name: 'Mark as paid', exact: true }).count(), 0);
     assert.equal(await B.getByRole('button', { name: 'Yes, received' }).count(), 0);
+  });
+  step('E2E-14 a bill of ₹25 crore saves in one press, without a warning', async () => {
+    await open(A, `/groups/${gid}/add`);
+    await A.fill('#exp-desc', 'Land'); await A.getByLabel('Total amount in rupees').fill('250000000.50');
+    await shot(A, 'amount-large');
+    assert.ok(await A.getByLabel('Total amount in rupees').evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth), 'the whole amount is readable');
+    await A.locator('button.btn.wide').last().click();
+    await until('the large expense', () => db(`select amount from expenses where group_id='${gid}' and description='Land'`) === '25000000050');
+    assert.equal(db(`select sum(s.amount) from expense_shares s join expenses e on e.id=s.expense_id where e.group_id='${gid}' and e.description='Land'`), '25000000050');
+    await open(A, `/groups/${gid}`); await A.getByText('₹25,00,00,000.50').first().waitFor();
+    db(`delete from expenses where group_id='${gid}' and description='Land'`);
   });
   step('E2E-08 B writes a reminder to C; a second one the same day is stopped, and nothing claims it was delivered', async () => {
     await open(B, `/groups/${gid}`); await B.getByRole('button', { name: 'Write a reminder' }).first().click();

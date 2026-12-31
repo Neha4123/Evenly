@@ -204,7 +204,7 @@ describe('Expenses', () => {
     ['EXP-03', 'negative amount', () => expense('me', -300, { me: -300 })],
     ['EXP-04', 'text amount', () => expense('me', 'lots' as never, third(1))],
     ['EXP-05', 'fraction of a paisa', () => expense('me', 100.5, { me: 100.5 })],
-    ['EXP-06', 'amount above the limit', () => expense('me', 1e12, { me: 1e12 })],
+    ['EXP-06', 'more paise than can be stored exactly', () => expense('me', 2 ** 53, { me: 2 ** 53 })],
     ['EXP-07', 'shares that do not add up', () => expense('me', 90000, third(20000))],
     ['EXP-08', 'one negative share that balances the sum', () => expense('me', 30000, { me: 60000, [g.m[1]]: -30000 })],
     ['EXP-09', 'empty description', () => expense('me', 300, third(100), { desc: '  ' })],
@@ -271,6 +271,63 @@ describe('Expenses', () => {
     await A.ops(h.gid, [e]);
     await A.ops(h.gid, [{ op: 'member', id: h.m[1], name: 'Friend 1', inactive: true }]);
     yes(t, await A.ops(h.gid, [{ ...e, amount: 300, shares: { me: 100, [h.m[1]]: 200 }, ver: 0 }]));
+  });
+  const count = (eid: string) => sql(`select count(*) from expenses where id='${eid}'`);
+  it('EXP-23 each bad bill amount is refused with its own message, for new bills and for edits', async (t) => {
+    const saved = expense('me', 300, third(100));
+    await A.ops(g.gid, [saved]);
+    const small = 'Enter a bill amount greater than ₹1.', invalid = 'Enter a valid bill amount.';
+    const cases: Array<[unknown, string]> = [
+      [100, small], [99, small], [1, small], [0, small], [-1, small], [-500, small], [null, 'Enter a bill amount.'], [undefined, 'Enter a bill amount.'],
+      [100.5, invalid], [150.25, invalid], ['300', invalid], ['', invalid], ['1e5', invalid], ['NaN', invalid], [true, invalid], [[300], invalid], [2 ** 53, invalid], [1e30, invalid],
+    ];
+    for (const [amount, message] of cases) {
+      const shares = typeof amount === 'number' ? { me: amount } : { me: 300 };
+      const e = { ...expense('me', 1, shares), amount };
+      for (const op of [e, { ...e, id: saved.id, ver: 0 }]) {
+        const r = await A.ops(g.gid, [op]);
+        assert.equal(r.body?.message, message, `${JSON.stringify(amount)}: ${why(r)}`);
+      }
+      assert.equal(count(e.id), '0');
+    }
+    assert.equal(sql(`select amount from expenses where id='${saved.id}'`), '300');
+    t.diagnostic(`actual: ${cases.length} amounts refused, twice each`);
+  });
+  it('EXP-24 ₹1.01 is accepted, with parts under ₹1', async (t) => {
+    const e = expense('me', 101, { me: 51, [g.m[1]]: 50 });
+    yes(t, await A.ops(g.gid, [e]));
+    assert.equal(count(e.id), '1');
+  });
+  it('EXP-25 very large bills are saved, edited, paid, confirmed and cancelled to the exact paisa', async (t) => {
+    for (const total of [100000000100, Number.MAX_SAFE_INTEGER]) {
+      const h = await makeGroup(A, [B]); const m = h.m[1];
+      const half = Math.floor(total / 2);
+      const e = expense('me', 30000000000, { me: 15000000000, [m]: 15000000000 });
+      yes(t, await A.ops(h.gid, [e]));
+      yes(t, await A.ops(h.gid, [{ ...e, amount: total, shares: { me: total - half, [m]: half }, ver: 0 }]));
+      assert.equal(await B.owes(h.gid, m, 'me'), half);
+      const p = payment(m, 'me', half);
+      yes(t, await B.ops(h.gid, [p]));
+      yes(t, await A.ops(h.gid, [{ ...p, status: 'confirmed' }]));
+      assert.equal(await A.owes(h.gid, m, 'me'), 0);
+      const now = (await A.group(h.gid))!.expenses[0];
+      assert.equal(now.amount, total);
+      yes(t, await A.ops(h.gid, [{ ...e, amount: total, shares: { me: total - half, [m]: half }, cancelled: true, ver: now.editedAt }]));
+    }
+  });
+  it('EXP-26 an older bill of ₹1 or less can still be cancelled, or corrected to more than ₹1, but not to another small amount', async (t) => {
+    const old = [expense('me', 300, { me: 300 }), expense('me', 300, { me: 300 })];
+    await A.ops(g.gid, old);
+    sql(`alter table expenses disable trigger evenly_bill_minimum; update expense_shares set amount=50 where expense_id in ('${old[0].id}','${old[1].id}'); update expenses set amount=50 where id in ('${old[0].id}','${old[1].id}'); alter table expenses enable trigger evenly_bill_minimum`);
+    yes(t, await A.ops(g.gid, [{ ...old[0], amount: 50, shares: { me: 50 }, cancelled: true, ver: 0 }]));
+    no(t, await A.ops(g.gid, [{ ...old[1], amount: 60, shares: { me: 60 }, ver: 0 }]));
+    yes(t, await A.ops(g.gid, [{ ...old[1], amount: 200, shares: { me: 200 }, ver: 0 }]));
+  });
+  it('EXP-27 the table itself refuses a small or oversized bill, also for the database owner', (t) => {
+    for (const v of ['100', '0', '-5', '9007199254740992']) {
+      assert.throws(() => sql(`insert into expenses (group_id, id, description, amount, paid_by, added_by, mode, expense_date, at) values ('${g.gid}', 'direct${v}', 'x', ${v}, 'me', 'me', 'equal', '2026-01-01', 1)`), v);
+    }
+    t.diagnostic('actual: all refused');
   });
   it('EXP-22 a script in the description is stored as plain text', async (t) => {
     const e = expense('me', 300, third(100), { desc: '<img src=x onerror=alert(1)>' });

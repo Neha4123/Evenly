@@ -150,8 +150,9 @@ export function waShareUrl(text: string): string {
 export function upiUrl(upi: string, name: string, amountPaise: number, note: string): string {
   const cleanUpi = String(upi || '').trim();
   if (!cleanUpi || checkUpi(cleanUpi)) return '';
-  if (!Number.isFinite(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) return '';
-  const amt = (Math.round(amountPaise) / 100).toFixed(2).replace(/\.00$/, '');
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return '';
+  const dec = amountPaise % 100;
+  const amt = String((amountPaise - dec) / 100) + (dec ? `.${String(dec).padStart(2, '0')}` : '');
   const safeName = sanitizeText(name, 80) || 'Friend';
   const safeNote = sanitizeText(note, 80) || 'Evenly settlement';
   return `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(safeName)}&am=${amt}&cu=INR&tn=${encodeURIComponent(safeNote)}`;

@@ -8,7 +8,7 @@
 #
 # Needs: Docker, Postgres 15+ server programs, Node 22, openssl.
 # SQL_REF=<git ref> loads the supabase/*.sql files from that commit instead of the working tree.
-# SKIP_HARDENING=1 leaves out supabase/security_hardening.sql, to show what it changes.
+# SKIP_HARDENING=1 leaves out supabase/security_hardening.sql and bill_amount_rules.sql, to show what it changes.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 RUN=${STACK_DIR:-/tmp/evenly-stack}; PG=$RUN/pg; PORT_DB=5544
@@ -47,7 +47,7 @@ if [ "$KIND" = existing ]; then
   echo "  tests/security/original-setup.sql"; sql -U postgres -d app -f "$HERE/original-setup.sql" >/dev/null
   FILES="upgrade_existing onboarding_notifications legal_consent_migration enforce_single_admin"
 else FILES="schema onboarding_notifications legal_consent_migration enforce_single_admin"; fi
-[ -n "${SKIP_HARDENING:-}" ] || FILES="$FILES security_hardening"
+[ -n "${SKIP_HARDENING:-}" ] || FILES="$FILES security_hardening bill_amount_rules"
 for f in $FILES; do load "supabase/$f.sql" || { echo "FAILED: supabase/$f.sql"; [ -n "${KEEP_GOING:-}" ] || exit 1; }; done
 
 [ -f "$RUN/cert.pem" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$RUN/key.pem" -out "$RUN/cert.pem" 2>/dev/null

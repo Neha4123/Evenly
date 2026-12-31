@@ -161,6 +161,12 @@ function distributeProportional(totalPaise: number, weights: Record<string, numb
     out[remainders[i].id] = (out[remainders[i].id] || 0) + 1;
     left -= 1;
   }
+  // Dividing a very large total can round a part up by a paisa; take it back so the parts still add up.
+  for (let i = remainders.length - 1; i >= 0 && left < 0; i--) {
+    if (out[remainders[i].id] <= 0) continue;
+    out[remainders[i].id] -= 1;
+    left += 1;
+  }
   return out;
 }
 

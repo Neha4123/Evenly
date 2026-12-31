@@ -297,7 +297,8 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   ├── functions/
 │   │   └── send-welcome-notifications/
 │   │       └── index.ts               # Deno Edge Function (Resend + WhatsApp Cloud API)
-│   ├── security_hardening.sql         # Checks on every change; run last, safe to repeat
+│   ├── security_hardening.sql         # Checks on every change; safe to repeat
+│   ├── bill_amount_rules.sql          # Bill amount rule; run last, safe to repeat
 │   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
 │   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
@@ -353,8 +354,9 @@ VITE_TURNSTILE_KEY=""
 
 ### 3. Apply database schema (when using Supabase)
 
-- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql` and `security_hardening.sql` from `supabase/` in the Supabase SQL Editor, in this order.
-- **Existing database:** Run `upgrade_existing.sql`, then the same four files after it. `security_hardening.sql` always comes last.
+- **New database:** Run `schema.sql`, `onboarding_notifications.sql`, `legal_consent_migration.sql`, `enforce_single_admin.sql`, `security_hardening.sql` and `bill_amount_rules.sql` from `supabase/` in the Supabase SQL Editor, in this order.
+- **Existing database:** Run `upgrade_existing.sql`, then the same five files after it. `security_hardening.sql` comes after the others, and `bill_amount_rules.sql` always comes last.
+- **Bill amounts:** A bill must be more than ₹1 with at most two decimals, and there is no business maximum. The rule is in `src/utils/bill.ts` (form and server) and `supabase/bill_amount_rules.sql` (database). Run the SQL file before deploying the matching app version, otherwise bills above ₹1 crore are refused by the old database limit.
 
 ### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)
 

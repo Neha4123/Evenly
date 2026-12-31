@@ -54,7 +54,8 @@ import {
   isAuthorizedAdminIdentity,
   sanitizeAdminOnlyProfileFlags,
 } from '../utils/adminAuth';
-import { alerts, computeShares, DAY, fmt, itemShares, ledger, pairs, rupees, toPaise } from '../utils/ledger';
+import { alerts, computeShares, DAY, fmt, itemShares, ledger, pairs, rupees } from '../utils/ledger';
+import { billPaiseError, parseBillAmount } from '../utils/bill';
 import {
   applyNavSnapshot,
   isNavSnapshot,
@@ -793,7 +794,7 @@ async function syncGroupToSupabase(next: Group) {
             syncState: 'saved',
             syncError: '',
           };
-          setFlash(`Not saved: ${error.message}.`);
+          setFlash(`Not saved: ${error.message.replace(/\.$/, '')}.`);
           return;
         }
         const rebased = rebaseGroup(remote, prev, next);
@@ -1309,6 +1310,8 @@ export function saveItemizedReceiptExpense(input: {
   if (total <= 0) {
     return { ok: false, error: 'Assign at least one item to a group member.' };
   }
+  const amountError = billPaiseError(total);
+  if (amountError) return { ok: false, error: amountError };
   const now = Date.now();
   if (now - lastExpenseSubmitAt < 700) {
     return { ok: false, error: 'Already saving this expense. Please wait a moment.' };
@@ -2433,7 +2436,7 @@ export function switchDraftGroup(groupId: string) {
 
 export function changeDraftMode(mode: SplitMode) {
   if (!state.draft) return;
-  const total = toPaise(state.draft.amount);
+  const total = parseBillAmount(state.draft.amount).paise;
   const parts = clone(state.draft.parts);
   const activeIds = Object.keys(parts).filter((id) => parts[id].on);
 
@@ -2570,9 +2573,9 @@ export function saveExpenseDraft(): boolean {
   const g = state.data.groups.find((x) => x.id === d.groupId);
   if (!g) return false;
 
-  const total = toPaise(d.amount);
-  if (!total || total > 1e9) {
-    patchDraft({ error: 'Enter a valid bill amount above zero (up to ₹1 crore).', bad: 'amount', tries: d.tries + 1 });
+  const { paise: total, error: amountError } = parseBillAmount(d.amount);
+  if (amountError) {
+    patchDraft({ error: amountError, bad: 'amount', tries: d.tries + 1 });
     return false;
   }
   const cleanDesc = sanitizeText(d.desc, 140);
@@ -2627,7 +2630,7 @@ export function saveExpenseDraft(): boolean {
         e.desc.trim().toLowerCase() === cleanDesc.toLowerCase()
     );
     if (dup) {
-      patchDraft({ dupOk: true, error: 'This looks identical to another expense on the same day. Press Save again to add it anyway.' });
+      patchDraft({ dupOk: true, bad: '', error: 'This looks identical to another expense on the same day. Press Save again to add it anyway.' });
       return false;
     }
   }
@@ -2756,7 +2759,7 @@ export function toggleDisputeExpense(groupId: string, expenseId: string, flag: b
 }
 
 export function markPaid(groupId: string, otherId: string, amountPaise: number, note = '') {
-  if (!Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
     setFlash('Enter a valid payment amount above zero.');
     return;
   }
@@ -2818,7 +2821,7 @@ export function paymentLimitMessage(g: Group, from: string, to: string, amountPa
 }
 
 export function recordReceived(groupId: string, otherId: string, amountPaise: number) {
-  if (!Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > 1e9) {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
     setFlash('Enter a valid amount above zero.');
     return;
   }

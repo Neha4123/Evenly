@@ -30,6 +30,7 @@ test('upiUrl validates UPI format, amount range, and INR currency', () => {
   assert.ok(link.includes('pa=asha%40okaxis'));
   assert.ok(link.includes('am=1250'));
   assert.ok(link.includes('cu=INR'));
+  assert.ok(upiUrl('asha@okaxis', 'Asha', 250000000050, 'Note').includes('am=2500000000.50&'));
   assert.equal(upiUrl('bad upi', 'Asha', 125000, 'Note'), '');
   assert.equal(upiUrl('asha@okaxis', 'Asha', 0, 'Note'), '');
 });
