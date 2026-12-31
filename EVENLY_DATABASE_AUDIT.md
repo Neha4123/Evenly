@@ -10,9 +10,9 @@
 - The worst problems: a group with more than 1,000 expenses showed a wrong balance, a repeated request could overwrite somebody’s correction, and a confirmed payment could disappear without a trace.
 - 82 new database tests: 81 pass and 1 was not run on the older setup; 80 pass and 2 were not run on the new setup. None fail.
 
-**Is it ready for production? Not yet.** Automatic backups, a tested restore on Supabase and alerts are missing. The database fixes are not on the live site until `supabase/database_integrity.sql` is run there.
+**Is it ready for production? Not yet.** Automatic backups, a tested restore on Supabase and alerts are missing. The database fixes were installed on the live project on 31 December 2026. The fixes in the page (D-01 and D-02) go live when this code is merged.
 
-Nothing was changed in the live database. All load and failure tests used a throwaway local copy with invented people.
+The audit itself changed nothing in the live database. All load and failure tests used a throwaway local copy with invented people.
 
 ## 2. Architecture
 
@@ -240,7 +240,7 @@ _The settings of the live project are left out here, because this repository is 
 | No double payments or lost changes with simultaneous use | ✅ Tested locally |
 | Access rules on both setups | ✅ Tested locally |
 | Fast enough for large groups | ✅ Tested locally |
-| `database_integrity.sql` on the live project, health check at 0 | ❌ Waits for your approval |
+| `database_integrity.sql` on the live project, health check at 0 | ✅ Installed with the owner’s approval; structure equals the tested copy |
 | Automatic backups | ❌ |
 | Restore practised on Supabase | ❌ |
 | Alerts | ❌ |
