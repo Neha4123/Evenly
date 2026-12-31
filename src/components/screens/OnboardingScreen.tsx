@@ -37,6 +37,7 @@ import {
 } from '../../utils/onboarding';
 import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from '../ui/Avatar';
+import { LandingPreview } from '../ui/LandingPreview';
 import { AuroraBg, Magnet } from '../ui/MotionBits';
 import { Turnstile, type TurnstileStatus } from '../ui/Turnstile';
 import {
@@ -648,70 +649,62 @@ export function OnboardingScreen() {
         </div>
       </div>
 
-      <div className="steps" aria-label={`Step ${effectiveStep + 1} of 3`}>
-        {[0, 1, 2].map((s) => (
-          <i key={s} className={s <= effectiveStep ? 'on' : ''} />
-        ))}
-      </div>
+      {effectiveStep > 0 ? (
+        <div className="steps" aria-label={`Step ${effectiveStep + 1} of 3`}>
+          {[0, 1, 2].map((s) => (
+            <i key={s} className={s <= effectiveStep ? 'on' : ''} />
+          ))}
+        </div>
+      ) : null}
 
       {effectiveStep === 0 ? (
-        <div className="stack">
-          <Title text="Settle shared bills in 7 days — without chasing friends." />
-          <p className="muted" style={{ marginTop: -4 }}>
-            Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
-            and travel groups.
-          </p>
-          <InviteNotice code={route.joinCode} />
-          <Card className="how">
-            <div>
-              <span>
-                <strong>Create or join a group</strong> — Invite friends with an 8-character code or
-                WhatsApp link.
-              </span>
+        <div className="landing">
+          <section className="landing-intro">
+            <Title text="Settle shared bills in 7&nbsp;days — without chasing friends." />
+            <p className="muted landing-sub">
+              Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
+              and travel groups.
+            </p>
+            <InviteNotice code={route.joinCode} />
+            <div className="landing-cta">
+              <Magnet>
+                <button
+                  type="button"
+                  className="btn wide"
+                  onClick={() => {
+                    if (isSupabaseConfigured && !userId) {
+                      openAuthMode('signup');
+                    } else {
+                      setRoute({ step: 1 });
+                    }
+                  }}
+                >
+                  Get started
+                </button>
+              </Magnet>
+              <button
+                type="button"
+                className="btn ghost wide"
+                onClick={() => {
+                  openAuthMode('in');
+                }}
+              >
+                I already have an account
+              </button>
             </div>
-            <div>
-              <span>
-                <strong>Split any bill your way</strong> — Equal, exact amount, %, shares, or
-                itemised splits.
-              </span>
-            </div>
-            <div>
-              <span>
-                <strong>Track your 7-day window</strong> — Clear settlement progress without awkward
-                follow-ups.
-              </span>
-            </div>
-            <div>
-              <span>
-                <strong>Settle together</strong> — One friend marks it paid and the other confirms it.
-              </span>
-            </div>
-          </Card>
-          <Magnet>
-            <button
-              type="button"
-              className="btn wide"
-              onClick={() => {
-                if (isSupabaseConfigured && !userId) {
-                  openAuthMode('signup');
-                } else {
-                  setRoute({ step: 1 });
-                }
-              }}
-            >
-              Get started
-            </button>
-          </Magnet>
-          <button
-            type="button"
-            className="btn ghost wide"
-            onClick={() => {
-              openAuthMode('in');
-            }}
-          >
-            I already have an account
-          </button>
-          <DocLinks onOpen={(d) => openDoc(d)} />
+            <p className="landing-free">
+              <strong>Free to start.</strong> No card needed.
+            </p>
+          </section>
+          <LandingPreview />
+          <section className="stack">
+            <ol className="how landing-steps" aria-label="How Evenly works">
+              <li>Create a group and invite friends.</li>
+              <li>Add bills and split them your way.</li>
+              <li>Mark it paid. Your friend confirms.</li>
+            </ol>
+            <DocLinks onOpen={(d) => openDoc(d)} />
+          </section>
         </div>
       ) : effectiveStep === 1 ? (
         <Card className="stack">
