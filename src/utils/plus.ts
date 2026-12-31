@@ -52,14 +52,15 @@ export const PLUS_PLANS: Record<PlusPlan, PlusPlanMeta> = {
 export const COMPARISON_ROWS: Array<{ feature: string; free: boolean; plus: boolean }> = [
   { feature: 'Unlimited expense splitting', free: true, plus: true },
   { feature: 'Create and manage groups', free: true, plus: true },
-  { feature: 'Equal and custom splitting', free: true, plus: true },
-  { feature: 'Manual expense entry', free: true, plus: true },
+  { feature: 'Split equally, by amount, %, shares or items you type', free: true, plus: true },
+  { feature: 'Quick fill from a sentence', free: true, plus: true },
+  { feature: 'Assistant answers about your balances', free: true, plus: true },
   { feature: 'WhatsApp invitations', free: true, plus: true },
-  { feature: 'Basic payment reminders', free: true, plus: true },
+  { feature: 'Ready-made payment reminders', free: true, plus: true },
   { feature: 'Settlement tracking', free: true, plus: true },
   { feature: 'AI receipt scanning', free: false, plus: true },
-  { feature: 'AI item-wise splitting', free: false, plus: true },
-  { feature: 'Personalized AI reminders', free: false, plus: true },
+  { feature: 'AI item-wise splitting from a scanned bill', free: false, plus: true },
+  { feature: 'Personalized reminders written by AI', free: false, plus: true },
   { feature: 'Smart settlement insights', free: false, plus: true },
 ];
 

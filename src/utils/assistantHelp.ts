@@ -86,7 +86,7 @@ const TOPICS: Array<[RegExp, string]> = [
   [/\b(join|enter|accept)\b.*\b(group|code|invite|invitation|friends?)\b/, 'Open Groups, type the 8-character code under “Join a group” and tap Find. You can also open the invite link your friend sent. The person who created the group then accepts you.'],
   [/\b(create|make|start|new|add|set up|open)\b.*\bgroup\b/, 'Open Groups, type a name under “Create a group”, add your friends and tap “Create group”.'],
 
-  [/\b(scan|scanning|photo|picture|receipts?|camera)\b/, 'Open “Add an expense” and tap “Scan bill photo”. The AI fills in the bill, and you check it before saving.'],
+  [/\b(scan|scanning|photo|picture|receipts?|camera)\b/, 'Open “Add an expense” and tap “Scan bill photo”. The AI fills in the bill, and you check it before saving. Scanning is part of the Evenly Plus demo, which you can turn on in Profile at no charge. Typing the items yourself is free.'],
   [/\b(edit|change|correct|fix|update|wrong)\b.*\b(expenses?|bills?|amount)\b/, 'Open the group, tap the expense and choose “Edit this expense”. Only the person who added it, the one who paid, or the group’s creator can do this.'],
   [/\b(delete|remove|cancel|undo)\b.*\b(expenses?|bills?)\b/, 'Open the group, tap the expense and choose “Cancel this expense”. It leaves everyone’s balance but stays in the history. Only the person who added it, the one who paid, or the group’s creator can do this.'],
   [/\b(dispute|disagree)\b|\bshare is wrong\b|\bwrong share\b/, 'Open the expense and tap “This is wrong (dispute my share)”. The others can then see that you don’t agree with your part.'],
@@ -102,8 +102,8 @@ const TOPICS: Array<[RegExp, string]> = [
   [/\b(7|seven)[- ]?days?\b|\boverdue\b/, 'Every balance has a 7-day window to settle. After that it shows as past 7 days. Nothing is charged, and it is only there so nobody forgets.'],
   [/\b(remind|reminder|reminders|nudge|nudges)\b/, 'Tap “Write a reminder” at the top, pick the person and a tone. You read the message before it is sent. You can remind someone once a day and up to 3 times a week.'],
 
-  [/\bplus\b|\bpremium\b|\bsubscri\w+\b|\b(price|pricing|upgrade)\b/, `Evenly Plus adds AI bill scanning, smart reminders and insights. The proposed price is ₹${MONTHLY_PRICE_RS} a month or ₹${YEARLY_PRICE_RS} a year. It is a demo for now, so nothing is charged. You find it in Profile.`],
-  [/\b(is|does)\b.*\b(free|cost|charge)\b|\bevenly\b.*\bfees?\b/, 'Evenly is free for splitting bills, groups, reminders and settling up. Evenly Plus is a demo, and nothing is charged.'],
+  [/\bplus\b|\bpremium\b|\bsubscri\w+\b|\b(price|pricing|upgrade)\b/, `Evenly Plus adds AI bill scanning, AI item-wise splitting, reminders written by AI, and settlement insights. Everything else is free. The proposed price is ₹${MONTHLY_PRICE_RS} a month or ₹${YEARLY_PRICE_RS} a year. It is a demo for now, so nothing is charged. You find it in Profile.`],
+  [/\b(is|does)\b.*\b(free|cost|charge)\b|\bevenly\b.*\bfees?\b/, 'Evenly is free for groups, splitting bills, ready-made reminders and settling up. Evenly Plus adds AI bill scanning, AI item-wise splitting, reminders written by AI, and settlement insights. Plus is a demo, so nothing is charged.'],
   [/\b(privacy|private|safe|secure|security)\b|\bwho can see\b|\b(my|our) data\b/, 'People in your group see your name and picture, and each expense is shown only to the people in it. Nobody outside your groups sees your records. AI features may send Google what you type and the records needed to answer. The Privacy Policy in Settings has the details.'],
   [/\b(export|download|pdf|excel|csv)\b/, 'Evenly can’t export your expenses yet. You can see all of them inside each group.'],
   [/\bcalculator\b/, 'You find the calculator in Profile. There is also one inside “Add an expense”.'],

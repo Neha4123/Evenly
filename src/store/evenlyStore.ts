@@ -2377,7 +2377,8 @@ export function openMoreSub(sub: 'plus' | 'settings' | 'guide' | 'calc' | 'analy
   }
   state = {
     ...state,
-    draft: null,
+    // Someone who looks at Plus while adding an expense can go back to what they typed.
+    draft: sub === 'plus' ? state.draft : null,
     route: {
       ...state.route,
       tab: 'more',
@@ -2639,6 +2640,17 @@ export function openExpenseSheet(groupId: string, expenseId?: string) {
   emit(true);
 }
 
+/** Returns from the Plus page to the expense that was being added. */
+export function resumeExpenseDraft() {
+  if (!state.draft) return;
+  state = {
+    ...state,
+    route: { ...state.route, tab: 'groups', groupId: state.draft.groupId, sheet: 'expense', expenseId: state.draft.id, more: null, sub: null, doc: null },
+  };
+  scrollTop();
+  emit(true);
+}
+
 /** Rebuilds the expense form when its address is opened without a draft in memory (e.g. a refresh). */
 export function reopenExpenseFromUrl() {
   const { groupId, expenseId } = state.route;
@@ -2796,6 +2808,10 @@ export async function runAiParseExpense() {
 export async function runAiScanBill(file: File) {
   const d = state.draft;
   if (!d) return;
+  if (!state.plusDemo.active) {
+    openMoreSub('plus');
+    return;
+  }
   if (!state.aiAvailable) {
     patchDraft({ aiError: 'Sign in with server AI enabled to scan receipt photos.' });
     return;
@@ -4088,7 +4104,8 @@ export async function generateReminder() {
   const due = amountToAsk(p);
   const myUpi = state.data.profile.upi || '';
   let problem = '';
-  if (state.aiAvailable) {
+  // Free reminders use Evenly's own words. Reminders written by AI are part of Plus.
+  if (state.aiAvailable && state.plusDemo.active) {
     try {
       if (Date.now() < aiRestUntil) throw { code: 'ai_quota' };
       const res = await generateAiReminder({

@@ -105,7 +105,7 @@ flowchart LR
 
 ## Evenly Plus
 
-Core expense splitting, group management, invitations, basic reminders, and settlement tracking remain free. **Evenly Plus** is an optional subscription prototype featuring four AI-assisted upgrades:
+Expense splitting (including items typed by hand), quick fill from a sentence, assistant answers, group management, invitations, ready-made reminders, and settlement tracking remain free. **Evenly Plus** is an optional subscription prototype featuring four AI-assisted upgrades:
 
 1. **AI Receipt Scanning** — Upload or capture receipts to extract merchant name, date, line items, quantities, taxes, service charges, and totals for review before saving.
 2. **AI Item-Wise Expense Splitting** — Assign individual items to specific group members with automatic proportional tax and service-charge allocation.

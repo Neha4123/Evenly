@@ -137,7 +137,7 @@ export function WeekBar({ pair }: { pair: PairSummary }) {
   );
 }
 
-export function PlusCard({ sub = 'AI receipt scan, item split, smart reminders & insights' }: { sub?: string }) {
+export function PlusCard({ sub = 'AI receipt scan, AI item split, AI reminders & insights' }: { sub?: string }) {
   return (
     <button
       type="button"

@@ -367,7 +367,7 @@ export function HomeScreen() {
           }}
         >
           <p className="muted" style={{ margin: 0 }}>
-            Unlock AI receipt scanning, item-wise splitting, personalized payment reminders, and smart
+            Unlock AI receipt scanning, AI item-wise splitting, reminders written by AI, and smart
             settlement insights starting at {PLUS_PLANS.monthly.priceDisplay}{PLUS_PLANS.monthly.cadence} (or{' '}
             {PLUS_PLANS.yearly.priceDisplay}{PLUS_PLANS.yearly.cadence}).
           </p>

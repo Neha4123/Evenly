@@ -34,7 +34,7 @@ export function ProfileScreen() {
       title: 'Evenly Plus',
       desc: plusDemo.active
         ? `Plus Demo active (${plusDemo.plan === 'yearly' ? 'Yearly · ₹799/yr' : 'Monthly · ₹99/mo'})`
-        : 'AI receipt scan, item split, smart reminders & insights',
+        : 'AI receipt scan, AI item split, AI reminders & insights',
       icon: ICONS.star,
       onClick: () => openMoreSub('plus'),
     },

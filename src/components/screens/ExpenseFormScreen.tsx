@@ -3,6 +3,7 @@ import {
   changeDraftMode,
   closeSheet,
   meOf,
+  openMoreSub,
   patchDraft,
   reopenExpenseFromUrl,
   runAiParseExpense,
@@ -43,7 +44,7 @@ export function ExpenseFormScreen() {
 }
 
 function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
-  const { data, aiAvailable } = useStore();
+  const { data, aiAvailable, plusDemo } = useStore();
   const billInputRef = useRef<HTMLInputElement>(null);
 
   const members = group.members.filter((m) => draft.parts[m.id] !== undefined);
@@ -209,12 +210,16 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
             <button
               type="button"
               className="btn ghost sm"
-              disabled={draft.aiBusy || !aiAvailable}
-              onClick={() => billInputRef.current?.click()}
+              disabled={draft.aiBusy || (plusDemo.active && !aiAvailable)}
+              onClick={() => (plusDemo.active ? billInputRef.current?.click() : openMoreSub('plus'))}
             >
-              Scan bill photo
+              {plusDemo.active ? 'Scan bill photo' : '🔒 Scan bill photo (Plus)'}
             </button>
-            <span className="small muted">JPEG, PNG or WebP · review before saving</span>
+            <span className="small muted">
+              {plusDemo.active
+                ? 'JPEG, PNG or WebP · review before saving'
+                : 'Try it with the free Plus demo. Typing items yourself is always free.'}
+            </span>
           </div>
           {draft.aiNote ? <p className="small pos" role="status">{draft.aiNote}</p> : null}
           {draft.aiError ? <FieldError message={draft.aiError} /> : null}

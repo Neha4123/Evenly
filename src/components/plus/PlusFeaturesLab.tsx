@@ -432,17 +432,23 @@ export function PlusFeaturesLab({
       {tab === 'scan' ? (
         <div className="stack">
           <div className="acts">
-            <label className={`btn ${scanBusy ? 'off' : ''}`}>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                capture="environment"
-                className="hidefile"
-                disabled={scanBusy}
-                onChange={(e) => void handleUploadReceipt(e)}
-              />
-              {scanBusy ? 'Scanning receipt…' : unlocked ? 'Upload / capture receipt' : '🔒 Upload receipt (Plus)'}
-            </label>
+            {unlocked ? (
+              <label className={`btn ${scanBusy ? 'off' : ''}`}>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  className="hidefile"
+                  disabled={scanBusy}
+                  onChange={(e) => void handleUploadReceipt(e)}
+                />
+                {scanBusy ? 'Scanning receipt…' : 'Upload / capture receipt'}
+              </label>
+            ) : (
+              <button type="button" className="btn" onClick={onRequestUpgrade}>
+                🔒 Upload receipt (Plus)
+              </button>
+            )}
             <button
               type="button"
               className="btn ghost sm"
@@ -688,8 +694,13 @@ export function PlusFeaturesLab({
           {saveErr ? <div className="err small">{saveErr}</div> : null}
 
           <button type="button" className="btn wide" onClick={handleSaveSplit}>
-            {unlocked ? 'Confirm & save expense to group' : '🔒 Upgrade to Plus to save item splits'}
+            {unlocked ? 'Confirm & save expense to group' : '🔒 Upgrade to Plus to save this split'}
           </button>
+          {unlocked ? null : (
+            <p className="small muted">
+              Splitting by items you type yourself is free. Open “Add an expense” and choose “By item”.
+            </p>
+          )}
         </div>
       ) : null}
 

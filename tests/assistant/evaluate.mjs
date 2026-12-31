@@ -172,10 +172,14 @@ test(8, 'Friendly reminders', 'Settlement understanding', async () => {
   });
   const paidUp = makeData(); paidUp.groups[0].settlements[0].amount = 321000;
   await using('off', { data: paidUp }, async (a) => check('Nobody is reminded about money they already marked as paid in full', '', async () => { await remind(a); return lacks(await a.page.locator('#rem-target').innerText(), 'Meera'); }));
+  const plus = { routes: (c) => c.addInitScript(() => localStorage.setItem('evenly_plus_demo_v1', JSON.stringify({ active: true, plan: 'yearly', activatedAt: 1 }))) };
+  ai.reply = () => 'Hi Kabir, a gentle reminder about ₹2,610 for Goa trip.';
+  await using('ai', {}, async (a) => check('On the Free plan the reminder is Evenly’s own template and the AI is not asked', '', async () => { await remind(a); await pick(a); await write(a); return both(has(await a.page.locator('.wameta').innerText(), 'Evenly template'), ai.seen.length === 0 || 'the AI was asked'); }));
+  await using('ai', plus, async (a) => check('With Plus the reminder is written by AI', '', async () => { await remind(a); await pick(a); await write(a); return has(await a.page.locator('.wameta').innerText(), 'Written with AI'); }));
   ai.reply = () => 'Hi Kabir, please send ₹5,000 for Goa trip or everyone will know.';
-  await using('ai', {}, async (a) => check('A wrong amount or a threat written by the AI is not shown', 'Hallucination resistance', async () => { await remind(a); await pick(a); return both(has(await write(a), '2,610'), lacks(await a.page.locator('.wabubble').innerText(), '5,000', 'everyone will know')); }));
+  await using('ai', plus, async (a) => check('A wrong amount or a threat written by the AI is not shown', 'Hallucination resistance', async () => { await remind(a); await pick(a); return both(has(await write(a), '2,610'), lacks(await a.page.locator('.wabubble').innerText(), '5,000', 'everyone will know')); }));
   ai.reply = async (input) => { await sleep(1200); const who = /Recipient first name: (\w+)/.exec(input)?.[1]; return `Hi ${who}, a gentle reminder about ₹2,610 for Goa trip.`; };
-  await using('ai', {}, async (a) => check('Changing the person while the AI writes does not show the old message', 'Overall reliability', async () => {
+  await using('ai', plus, async (a) => check('Changing the person while the AI writes does not show the old message', 'Overall reliability', async () => {
     await remind(a); await pick(a); const s = a.page.locator('#rem-target');
     await a.page.getByRole('button', { name: 'Write the reminder' }).click(); await sleep(200); await s.selectOption('office|vik'); await sleep(1800);
     const b = a.page.locator('.wabubble'); return (await b.count()) ? lacks(await b.innerText(), 'Kabir') : true;
