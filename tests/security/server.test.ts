@@ -61,9 +61,9 @@ describe('Server rules', () => {
   });
   it('SRV-13 consent: old version or no age confirmation is refused, the right one is saved', async (t) => {
     const E = await makeUser('srvc', { consent: false });
-    is(t, await post('/api/consent', { termsVersion: 'v1.0', privacyVersion: 'v1.0' }, E.token), 400);
-    is(t, await post('/api/consent', { termsVersion: 'v0.9', privacyVersion: 'v1.0', ageConfirmed: true }, E.token), 400);
-    is(t, await post('/api/consent', { termsVersion: 'v1.0', privacyVersion: 'v1.0', ageConfirmed: true }, E.token), 200);
+    is(t, await post('/api/consent', { termsVersion: 'v1.1', privacyVersion: 'v1.1' }, E.token), 400);
+    is(t, await post('/api/consent', { termsVersion: 'v0.9', privacyVersion: 'v1.1', ageConfirmed: true }, E.token), 400);
+    is(t, await post('/api/consent', { termsVersion: 'v1.1', privacyVersion: 'v1.1', ageConfirmed: true }, E.token), 200);
     assert.equal(sql(`select count(*) from user_consents where user_id='${E.id}'`), '1');
   });
   it('SRV-14 deleting an account needs confirmation, only touches the caller, and says honestly that the login remains', async (t) => {
