@@ -789,8 +789,11 @@ export function DeviceNotifications({ prefs }: { prefs: Record<string, boolean> 
   }[permission];
   return (
     <div className="stack">
-      <div className="prefs">
+      <div className="prefs" style={{ marginTop: 0 }}>
         <div className="pref" data-on={sound ? 'true' : undefined}>
+          <div className="pref-icon">
+            <Icon d="M4 9v6h4l5 4V5L8 9zm11.5-.6v7.2a4 4 0 0 0 0-7.2zm0-4.1v2.1a6 6 0 0 1 0 11.2v2.1a8 8 0 0 0 0-15.4z" size={20} />
+          </div>
           <label className="pref-words" htmlFor="pref-sound">
             <b>Notification sound</b>
             <span className="small muted">A short, soft sound when something new arrives</span>
@@ -798,6 +801,9 @@ export function DeviceNotifications({ prefs }: { prefs: Record<string, boolean> 
           <SquishSwitch id="pref-sound" checked={sound} ariaLabel="Notification sound" onChange={(on) => togglePref('sound', on)} />
         </div>
         <div className="pref" data-on={device ? 'true' : undefined}>
+          <div className="pref-icon">
+            <Icon d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h10V5zm5 13.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z" size={20} />
+          </div>
           <label className="pref-words" htmlFor="pref-device">
             <b>Device notifications</b>
             <span className="small muted">{words}</span>
