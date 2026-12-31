@@ -1,4 +1,5 @@
 import type { Group, PairSummary } from '../types/evenly';
+import { reminderPayLine } from './testing';
 import { DAY, fmt, ledger, lots, pairs } from './ledger';
 
 export type PlusPlan = 'monthly' | 'yearly';
@@ -252,7 +253,7 @@ export function buildPersonalizedReminder(input: {
   const amt = fmt(Math.abs(input.amountPaise || 0));
   const days = Math.max(0, Math.floor(input.daysOpen || 0));
   const sender = (input.senderName || 'Me').trim();
-  const upiSuffix = input.upiId?.trim() ? ` UPI: ${input.upiId.trim()}.` : '';
+  const payLine = reminderPayLine(input.upiId);
   const ageText =
     days >= 7
       ? ` It’s been ${days} days since we added this.`
@@ -263,15 +264,15 @@ export function buildPersonalizedReminder(input: {
           : '';
 
   if (input.tone === 'casual') {
-    return `Hey ${friend}! Quick nudge on ${group} — ${amt} is still open.${ageText}${upiSuffix} Whenever you get a sec! — ${sender}`;
+    return `Hey ${friend}! Quick nudge on ${group} — ${amt} is still open.${ageText}${payLine} Whenever you get a sec! — ${sender}`;
   }
   if (input.tone === 'polite') {
-    return `Hi ${friend}, thank you again for ${group}. Whenever convenient, could you please share ${amt} for your portion?${ageText}${upiSuffix} Really appreciate it, ${sender}.`;
+    return `Hi ${friend}, thank you again for ${group}. Whenever convenient, could you please share ${amt} for your portion?${ageText}${payLine} Really appreciate it, ${sender}.`;
   }
   if (input.tone === 'professional') {
-    return `Hello ${friend}, this is a brief reminder regarding your pending balance of ${amt} for ${group}.${ageText}${upiSuffix} Please let me know once settled so I can update Evenly. Best regards, ${sender}.`;
+    return `Hello ${friend}, this is a brief reminder regarding your pending balance of ${amt} for ${group}.${ageText}${payLine} Please let me know once settled so I can update Evenly. Best regards, ${sender}.`;
   }
-  return `Hi ${friend}, hope your week’s going well! Just a gentle reminder that ${amt} is still pending for ${group}.${ageText}${upiSuffix} No rush at all. — ${sender}`;
+  return `Hi ${friend}, hope your week’s going well! Just a gentle reminder that ${amt} is still pending for ${group}.${ageText}${payLine} No rush at all. — ${sender}`;
 }
 
 /* ---------------- Smart Settlement Insights ---------------- */

@@ -1,4 +1,5 @@
 import { PREF_FIXED, PREF_GROUPS, PREF_LABELS } from './constants';
+import { TEST_MODE } from './testing';
 
 export function secureRandomInt(max: number): number {
   if (!Number.isInteger(max) || max <= 0) return 0;
@@ -147,7 +148,9 @@ export function waShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(safeText)}`;
 }
 
-export function upiUrl(upi: string, name: string, amountPaise: number, note: string): string {
+/** Never gives a payment link while testing, whoever asks. */
+export function upiUrl(upi: string, name: string, amountPaise: number, note: string, testing = TEST_MODE): string {
+  if (testing) return '';
   const cleanUpi = String(upi || '').trim();
   if (!cleanUpi || checkUpi(cleanUpi)) return '';
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return '';

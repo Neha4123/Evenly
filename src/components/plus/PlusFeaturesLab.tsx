@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createSampleData } from '../../data/sampleData';
 import { generateAiReminder, scanBillWithAi } from '../../lib/ai';
 import { saveItemizedReceiptExpense, useStore } from '../../store/evenlyStore';
 import type { Group } from '../../types/evenly';
+import { amountToAsk, checkAiReminder } from '../../utils/assistant';
 import { uid, waUrl } from '../../utils/format';
 import { DAY, fmt, pairs } from '../../utils/ledger';
+import { reminderPayLine } from '../../utils/testing';
 import {
   buildPersonalizedReminder,
   calculateItemWiseBreakdown,
@@ -243,14 +245,15 @@ export function PlusFeaturesLab({
       for (const g of data.groups) {
         const me = g.members.find((m) => m.uid === userId)?.id || g.me;
         for (const p of pairs(g, me, Date.now())) {
-          if (p.net <= 0) continue;
+          const due = amountToAsk(p);
+          if (due <= 0) continue;
           const m = g.members.find((x) => x.id === p.other);
           realList.push({
             key: `${g.id}:${p.other}`,
             groupName: g.name,
             friendName: p.name,
             phone: m?.phone || '',
-            amountPaise: p.net,
+            amountPaise: due,
             daysOpen: p.days,
             state: p.state === 'overdue' ? 'overdue' : p.state === 'soon' ? 'soon' : 'open',
           });
@@ -296,6 +299,10 @@ export function PlusFeaturesLab({
     })
   );
   const [remindBusy, setRemindBusy] = useState(false);
+  const remindIsSample = activeCandidate.key.startsWith('sample:');
+  // Which person and tone the message is for right now, so a late AI answer for someone else is dropped.
+  const wantedReminder = useRef('');
+  wantedReminder.current = `${activeCandidate.key}|${tone}`;
 
   const rebuildLocalReminder = (nextCand = activeCandidate, nextTone = tone) => {
     setDraftMsg(
@@ -324,9 +331,10 @@ export function PlusFeaturesLab({
       onRequestUpgrade();
       return;
     }
+    const wanted = wantedReminder.current;
     setRemindBusy(true);
     try {
-      if (aiAvailable) {
+      if (aiAvailable && !remindIsSample) {
         const res = await generateAiReminder({
           group: activeCandidate.groupName,
           to: activeCandidate.friendName,
@@ -336,19 +344,23 @@ export function PlusFeaturesLab({
           state: activeCandidate.state,
           tone,
         });
-        const upiSuffix = data.profile.upi ? `\nUPI: ${data.profile.upi}` : '';
-        setDraftMsg(`${res.text}${upiSuffix}`);
+        if (wantedReminder.current !== wanted) return;
+        if (!checkAiReminder(res.text, { name: activeCandidate.friendName, paise: activeCandidate.amountPaise, days: activeCandidate.daysOpen, group: activeCandidate.groupName })) {
+          rebuildLocalReminder(activeCandidate, tone);
+          return;
+        }
+        setDraftMsg(`${res.text}${reminderPayLine(data.profile.upi)}`);
       } else {
         rebuildLocalReminder(activeCandidate, tone);
       }
     } catch {
-      rebuildLocalReminder(activeCandidate, tone);
+      if (wantedReminder.current === wanted) rebuildLocalReminder(activeCandidate, tone);
     } finally {
       setRemindBusy(false);
     }
   };
 
-  const safeWaHref = waUrl(activeCandidate.phone, draftMsg);
+  const safeWaHref = remindIsSample ? '' : waUrl(activeCandidate.phone, draftMsg);
 
   // ---- Feature 4: Smart Settlement Insights ----
   const insightsSource = useMemo(() => {
@@ -684,6 +696,11 @@ export function PlusFeaturesLab({
       {/* ---- TAB 3: AI-PERSONALIZED PAYMENT REMINDERS ---- */}
       {tab === 'remind' ? (
         <div className="stack">
+          {remindIsSample ? (
+            <div className="banner small">
+              These are example people, not your friends. {unlocked ? 'Nobody owes you money right now.' : 'Activate Demo Plus to use your own balances.'}
+            </div>
+          ) : null}
           <div className="field">
             <label htmlFor="rm-target">Open balance</label>
             <select

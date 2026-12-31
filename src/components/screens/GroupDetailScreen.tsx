@@ -13,6 +13,8 @@ import {
 } from '../../store/evenlyStore';
 import { fmtDate } from '../../utils/format';
 import { fmt, ledger, pairs } from '../../utils/ledger';
+import { SIMULATED } from '../../utils/testing';
+import type { Settlement } from '../../types/evenly';
 import { Counter, DotGrid } from '../ui/MotionBits';
 import {
   BalanceRow,
@@ -21,6 +23,8 @@ import {
   SectionTitle,
   Title,
 } from '../ui/Shared';
+
+const settledAt = (s: Settlement) => s.confirmedAt || s.rejectedAt || s.at;
 
 export function GroupDetailScreen({ groupId }: { groupId: string }) {
   const { data, route, samplePreviewActive } = useStore();
@@ -66,10 +70,9 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
   const me = meOf(group);
   const sortedExpenses = group.expenses.slice().sort((a, b) => b.at - a.at);
   const shownExpenses = sortedExpenses.slice(0, route.groupLimit);
-  const confirmed = group.settlements
-    .filter((s) => s.status === 'confirmed')
+  const activity = group.settlements
     .slice()
-    .sort((a, b) => (b.confirmedAt || b.at) - (a.confirmedAt || a.at));
+    .sort((a, b) => settledAt(b) - settledAt(a));
   const sharedCount = group.members.filter((m) => m.uid).length;
 
   return (
@@ -186,15 +189,15 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         )}
       </div>
 
-      {confirmed.length ? (
+      {activity.length ? (
         <Card className="stack">
-          <SectionTitle>Confirmed payments</SectionTitle>
+          <SectionTitle>Settlement activity</SectionTitle>
           <div className="list">
-            {confirmed.map((s) => {
+            {activity.map((s) => {
               const from = memberOf(group, s.from);
               const to = memberOf(group, s.to);
               const canUndo =
-                s.to === me && s.confirmedAt && Date.now() - s.confirmedAt < 3600000;
+                s.status === 'confirmed' && s.to === me && s.confirmedAt && Date.now() - s.confirmedAt < 3600000;
               return (
                 <div key={s.id} className="item">
                   <div className="line">
@@ -203,16 +206,22 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
                         {s.from === me ? 'You' : from.name} → {s.to === me ? 'You' : to.name}
                       </strong>
                       <div className="small muted">
-                        {fmtDate(s.confirmedAt || s.at)}
+                        {SIMULATED} · {fmtDate(settledAt(s))}
                         {s.ageDays != null ? ` · day ${s.ageDays}` : ''}
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <b className="num pos">{fmt(s.amount)}</b>
+                      <b className={`num ${s.status === 'confirmed' ? 'pos' : 'muted'}`}>{fmt(s.amount)}</b>
                       <div>
-                        <span className={`chip ${s.within7 === false ? 'over' : 'done'}`}>
-                          {s.within7 === false ? 'After 7 days' : 'Within 7 days'}
-                        </span>
+                        {s.status === 'confirmed' ? (
+                          <span className={`chip ${s.within7 === false ? 'over' : 'done'}`}>
+                            {s.within7 === false ? 'After 7 days' : 'Within 7 days'}
+                          </span>
+                        ) : (
+                          <span className={`chip ${s.status === 'claimed' ? 'soon' : 'plain'}`}>
+                            {s.status === 'claimed' ? 'Waiting to confirm' : 'Not confirmed'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -223,7 +232,7 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
                       style={{ justifySelf: 'start' }}
                       onClick={() => undoConfirmation(group.id, s.id)}
                     >
-                      Not received after all
+                      Take back confirmation
                     </button>
                   ) : null}
                 </div>

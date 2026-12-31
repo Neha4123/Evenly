@@ -14,6 +14,7 @@ import {
   useStore,
 } from '../../store/evenlyStore';
 import { formatCode, fmtDate, waShareUrl } from '../../utils/format';
+import { TEST_MODE } from '../../utils/testing';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { Card, CopyButton, FieldError, SectionTitle, Title } from '../ui/Shared';
 
@@ -99,7 +100,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                         {isMe ? ' (you)' : ''}
                       </strong>
                       <div className="small muted">
-                        {m.upi || 'No UPI ID'}
+                        {TEST_MODE ? (m.uid ? 'Has an account' : 'No account yet') : m.upi || 'No UPI ID'}
                         {m.inactive ? ' · Left group' : ''}
                       </div>
                     </div>
@@ -130,7 +131,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                   <div className="panel stack" style={{ gap: 10 }}>
                     {m.uid ? (
                       <p className="small muted">
-                        {m.name} has their own account, so only they can change their name, UPI ID and phone number.
+                        {m.name} has their own account, so only they can change their {TEST_MODE ? 'name' : 'name, UPI ID'} and phone number.
                       </p>
                     ) : (
                     <>
@@ -140,10 +141,12 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                       <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} />
                     </div>
                     <div className="pairs">
-                      <div className="field">
-                        <label>UPI ID</label>
-                        <input type="text" value={editUpi} onChange={(e) => setEditUpi(e.target.value)} placeholder="name@bank" />
-                      </div>
+                      {TEST_MODE ? null : (
+                        <div className="field">
+                          <label>UPI ID</label>
+                          <input type="text" value={editUpi} onChange={(e) => setEditUpi(e.target.value)} placeholder="name@bank" />
+                        </div>
+                      )}
                       <div className="field">
                         <label>WhatsApp</label>
                         <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="98765 43210" />
@@ -210,10 +213,12 @@ export function MembersScreen({ groupId }: { groupId: string }) {
             <label htmlFor="m-phone">WhatsApp (optional)</label>
             <input id="m-phone" type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="98765 43210" />
           </div>
-          <div className="field">
-            <label htmlFor="m-upi">UPI ID (optional)</label>
-            <input id="m-upi" type="text" value={newUpi} onChange={(e) => setNewUpi(e.target.value)} placeholder="name@bank" />
-          </div>
+          {TEST_MODE ? null : (
+            <div className="field">
+              <label htmlFor="m-upi">UPI ID (optional)</label>
+              <input id="m-upi" type="text" value={newUpi} onChange={(e) => setNewUpi(e.target.value)} placeholder="name@bank" />
+            </div>
+          )}
         </div>
         <FieldError message={addErr} />
         <button
@@ -290,7 +295,9 @@ export function MembersScreen({ groupId }: { groupId: string }) {
                   {l.what === 'name'
                     ? `${l.was} renamed to ${l.became}`
                     : l.what === 'upi'
-                      ? `UPI ID updated (${l.became || 'cleared'})`
+                      ? TEST_MODE
+                        ? 'UPI ID updated'
+                        : `UPI ID updated (${l.became || 'cleared'})`
                       : 'Group owner updated'}
                 </span>
                 <span className="muted">{fmtDate(l.at)}</span>
@@ -335,7 +342,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
           ) : (
             <div className="stack" style={{ gap: 8 }}>
               <p className="small owe">
-                Leave “{group.name}”? Make sure all pending payment confirmations are resolved first.
+                Leave “{group.name}”? Make sure all simulated settlements waiting for confirmation are resolved first.
               </p>
               <div className="acts">
                 <button
