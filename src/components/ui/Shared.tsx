@@ -23,7 +23,7 @@ import {
   upiUrl,
   waPhone,
 } from '../../utils/format';
-import { calc, DAY, dueWhen, fmt, live, lots, toPaise } from '../../utils/ledger';
+import { calc, DAY, dueWhen, fmt, live, lots, remainingToPay, toPaise } from '../../utils/ledger';
 import { Avatar } from './Avatar';
 import { AnimatedList, FocusIn, SpotlightCard, StarBorder } from './MotionBits';
 
@@ -899,8 +899,7 @@ export function BalanceRow({
   const other = memberOf(group, pair.other);
   const [open, setOpen] = useState(defaultExpanded);
   const [panel, setPanel] = useState<null | 'pay' | 'receive' | 'reject'>(null);
-  const remainingToPayPaise =
-    pair.net < 0 ? Math.max(0, Math.abs(pair.net) - pair.outClaim) : 0;
+  const remainingToPayPaise = remainingToPay(pair);
   const defaultAmtPaise =
     pair.net < 0
       ? remainingToPayPaise > 0
@@ -1045,9 +1044,9 @@ export function BalanceRow({
       ) : null}
 
       <div className="acts">
-        {pair.net < 0 ? (() => {
+        {remainingToPayPaise > 0 ? (() => {
           const safeUpiHref = other.upi
-            ? upiUrl(other.upi, other.name, Math.abs(pair.net), `Evenly - ${group.name}`)
+            ? upiUrl(other.upi, other.name, remainingToPayPaise, `Evenly - ${group.name}`)
             : '';
           return (
             <>
@@ -1100,7 +1099,7 @@ export function BalanceRow({
         ) : null}
       </div>
 
-      {panel === 'pay' ? (
+      {panel === 'pay' && remainingToPayPaise > 0 ? (
         <div className="panel">
           {other.upi ? (
             <div className="line small">

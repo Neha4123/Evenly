@@ -29,6 +29,7 @@ export function ConsentGateScreen() {
     const check = validateSignupConsent(accepted);
     if (!check.ok) {
       setErr(CONSENT_REQUIRED_ERROR);
+      document.getElementById('gate-legal-consent')?.focus();
       return;
     }
     if (busy) return;
@@ -95,7 +96,7 @@ export function ConsentGateScreen() {
             <button
               type="submit"
               className="btn wide"
-              disabled={!accepted || busy}
+              disabled={busy}
             >
               {busy ? 'Saving consent…' : 'Continue to Evenly'}
             </button>

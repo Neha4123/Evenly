@@ -259,6 +259,11 @@ export function pairs(g: Group, me: string, now = Date.now()): PairSummary[] {
   return out;
 }
 
+/** What I still have to send: my debt less anything I already marked paid and is awaiting confirmation. */
+export function remainingToPay(pair: Pick<PairSummary, 'net' | 'outClaim'>): number {
+  return pair.net < 0 ? Math.max(0, -pair.net - pair.outClaim) : 0;
+}
+
 export function computeShares(
   total: number,
   mode: SplitMode,

@@ -642,6 +642,9 @@ applyTheme(state.theme);
 
 function mapAuthError(err: unknown): string {
   const msg = String((err as { message?: string })?.message || '').toLowerCase();
+  if (msg.includes('captcha')) {
+    return 'The security check did not go through. Please try again, or reload the page if it keeps happening.';
+  }
   if (msg.includes('invalid login') || msg.includes('invalid credentials')) {
     return 'Incorrect email or password. Please try again.';
   }
@@ -1471,7 +1474,10 @@ async function runInitialBoot(forceRetry = false): Promise<void> {
         initStatus: nextInitState(state.initStatus, 'boot_success'),
         initError: '',
         initRetrying: false,
+        // Profile and first-group setup need an account, so a signed-out visitor starts at welcome.
+        route: { ...state.route, step: 0 },
       };
+      pendingHistoryMode = 'replace';
       emit();
       return;
     }
@@ -1563,14 +1569,22 @@ export async function retryAppInitialization(): Promise<void> {
   await activeBootPromise;
 }
 
-export async function signInWithEmail(email: string, password: string): Promise<string> {
+export async function signInWithEmail(
+  email: string,
+  password: string,
+  captchaToken?: string
+): Promise<string> {
   const cleanEmail = email.trim().toLowerCase();
   if (!isValidEmail(cleanEmail)) return 'Enter a valid email address.';
   if (!password || password.length < 6) return 'Enter your password.';
   if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return 'Live accounts require Supabase environment variables.';
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+      options: { captchaToken },
+    });
     if (error || !data.user) return mapAuthError(error);
     state = { ...state, route: { ...state.route, authMode: null } };
     pendingHistoryMode = 'replace';
@@ -1587,7 +1601,8 @@ export async function signUpWithEmail(
   fullName: string,
   phoneRaw = '',
   whatsappConsent = false,
-  legalAccepted = false
+  legalAccepted = false,
+  captchaToken?: string
 ): Promise<{ error: string; message?: string; needsOtp?: boolean }> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = sanitizeText(fullName, 80);
@@ -1609,6 +1624,7 @@ export async function signUpWithEmail(
       email: cleanEmail,
       password,
       options: {
+        captchaToken,
         data: {
           name: cleanName,
           full_name: cleanName,
@@ -1725,7 +1741,8 @@ export async function verifyEmailOtp(
 }
 
 export async function resendEmailOtp(
-  email: string
+  email: string,
+  captchaToken?: string
 ): Promise<{ error: string; message?: string; sentAt?: number }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
@@ -1740,6 +1757,7 @@ export async function resendEmailOtp(
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: cleanEmail,
+      options: { captchaToken },
     });
     if (error) return { error: mapAuthError(error) };
     const sentAt = Date.now();
@@ -1751,14 +1769,20 @@ export async function resendEmailOtp(
   }
 }
 
-export async function sendPasswordReset(email: string): Promise<{ error: string; message?: string }> {
+export async function sendPasswordReset(
+  email: string,
+  captchaToken?: string
+): Promise<{ error: string; message?: string }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
   if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
   try {
     const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
-    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo,
+      captchaToken,
+    });
     if (error) return { error: mapAuthError(error) };
     return { error: '', message: 'If an account exists for that email, a reset link is on its way.' };
   } catch (err) {
@@ -2367,6 +2391,28 @@ export function openExpenseSheet(groupId: string, expenseId?: string) {
   emit(true);
 }
 
+/** Rebuilds the expense form when its address is opened without a draft in memory (e.g. a refresh). */
+export function reopenExpenseFromUrl() {
+  const { groupId, expenseId } = state.route;
+  pendingHistoryMode = 'replace';
+  if (!state.data.groups.length) {
+    navTo('groups');
+    setFlash('Create or join a group first, then add an expense.');
+    return;
+  }
+  const g = groupId ? state.data.groups.find((x) => x.id === groupId) : state.data.groups[0];
+  if (!g) {
+    openGroup(groupId || '');
+    return;
+  }
+  if (expenseId && !g.expenses.some((e) => e.id === expenseId && !e.cancelled)) {
+    openGroup(g.id);
+    setFlash('That expense is no longer available.');
+    return;
+  }
+  openExpenseSheet(g.id, expenseId || undefined);
+}
+
 export function patchDraft(patch: Partial<ExpenseDraft>) {
   if (!state.draft) return;
   state = { ...state, draft: { ...state.draft, ...patch } };
@@ -2924,6 +2970,12 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
     setFlash('Give your group a name.');
     return null;
   }
+  if (isSupabaseConfigured && !state.userId) {
+    // Without an account the group would exist only on this screen and never be saved.
+    openAuthMode('in');
+    setFlash('Sign in first, so your group can be saved.');
+    return null;
+  }
   const now = Date.now();
   const used = new Set([state.data.profile.avatar.k]);
   const nextAvatar = () => {
@@ -3000,7 +3052,11 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
             syncState: 'error',
             syncError: 'Could not save the new group to the server.',
           };
-          setFlash('Could not save the new group to the server. Please retry.');
+          updateData((d) => {
+            d.groups = d.groups.filter((x) => x.id !== g.id);
+          });
+          if (state.route.groupId === g.id) navTo('groups');
+          setFlash(`“${g.name}” could not be saved. Check your connection and create it again.`);
           return;
         }
         if (typeof serverCode === 'string' && serverCode) {
