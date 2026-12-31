@@ -1,0 +1,137 @@
+// The whole journey in a real browser: four people, one group, one expense, one payment.
+// Needs: npm run build, bash tests/security/stack.sh up existing. Pictures go to $SHOTS when it is set.
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { after, before, describe, it } from 'node:test';
+import { chromium, type Browser, type Page } from 'playwright';
+import { mailCode, RUN_ID, sql } from '../security/helpers';
+
+const SITE = 'http://localhost:3100';
+const RUN = process.env.STACK_DIR || '/tmp/evenly-stack';
+const PASS = 'Dummy-pass-4471';
+let browser: Browser, server: ChildProcess;
+let A: Page, B: Page, C: Page, D: Page;
+let gid = '', code = '';
+const problems: string[] = [];
+const mail = (n: string) => `e2e-${n}.${RUN_ID}@example.com`;
+const db = (q: string) => sql(q);
+const until = async (what: string, ok: () => boolean) => { for (let i = 0; i < 50; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error(`waited for: ${what}`); };
+
+async function person(n: string) {
+  const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', (e) => problems.push(`${n}: ${e.message}`));
+  p.on('dialog', (d) => { problems.push(`${n}: a dialog opened: ${d.message()}`); void d.dismiss(); });
+  return p;
+}
+async function register(p: Page, n: string, name: string) {
+  await p.goto(`${SITE}/signup`);
+  await p.fill('#auth-name', name); await p.fill('#auth-email', mail(n)); await p.fill('#auth-pw', PASS);
+  const send = p.getByRole('button', { name: 'Create account & send code' });
+  assert.ok(await send.isDisabled(), 'sign-up is possible without agreeing');
+  await p.check('#auth-legal-consent', { force: true }); await send.click();
+  await p.waitForURL('**/verify-otp');
+  const digits = await mailCode(mail(n));
+  if (n === 'a') { await p.locator('input').first().click(); await p.keyboard.type(String((Number(digits) + 1) % 1e6).padStart(6, '0')); await p.waitForTimeout(800); assert.match(p.url(), /verify-otp/); for (let i = 0; i < 6; i++) await p.locator('input').nth(i).fill(''); }
+  await p.locator('input').first().click(); await p.keyboard.type(digits);
+  await p.waitForTimeout(300);
+  const go = p.getByRole('button', { name: /verify/i }); if (await go.count() && await go.first().isEnabled().catch(() => false)) await go.first().click().catch(() => {});
+  await p.waitForURL((u) => !u.pathname.includes('verify'));
+}
+const open = async (p: Page, path: string) => { await p.goto(`${SITE}${path}`); await p.waitForLoadState('networkidle'); };
+const shot = async (p: Page, name: string) => { if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+
+before(async () => {
+  server = spawn('node', ['server.ts'], { stdio: 'ignore', env: { PATH: process.env.PATH!, NODE_ENV: 'production', PORT: '3100', SUPABASE_URL: 'https://localhost:8443', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', NODE_EXTRA_CA_CERTS: `${RUN}/cert.pem`, RENDER: 'true' } });
+  browser = await chromium.launch();
+  [A, B, C, D] = await Promise.all(['a', 'b', 'c', 'd'].map(person));
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+describe('Acceptance journey', () => {
+  it('E2E-01 A, B, C and D register with a code (a wrong one is refused) and their agreement is saved', async () => {
+    await Promise.all([register(A, 'a', 'Asha'), register(B, 'b', 'Bala'), register(C, 'c', 'Chitra'), register(D, 'd', 'Dev')]);
+    assert.equal(db(`select count(*) from user_consents c join auth.users u on u.id=c.user_id where u.email like 'e2e-%.${RUN_ID}@example.com'`), '4');
+  });
+  it('E2E-02 A creates Weekend Trip', async () => {
+    await open(A, '/groups'); await A.fill('#grp-name', 'Weekend Trip'); await A.getByRole('button', { name: 'Create group', exact: true }).click();
+    await until('the group in the database', () => Boolean(db(`select g.id from groups g join auth.users u on u.id=g.owner where u.email='${mail('a')}'`)));
+    [gid, code] = db(`select g.id||' '||g.code from groups g join auth.users u on u.id=g.owner where u.email='${mail('a')}'`).split(' ');
+  });
+  it('E2E-03 B and C ask to join and A lets them in', async () => {
+    for (const p of [B, C]) {
+      await open(p, '/groups'); await p.getByLabel('Invite code').fill(code); await p.getByRole('button', { name: 'Find' }).click();
+      await p.getByRole('button', { name: 'Ask to join' }).click(); await p.getByText('Request sent!').waitFor();
+    }
+    await open(A, '/');
+    for (let i = 0; i < 2; i++) { await A.getByRole('button', { name: 'Let them in' }).first().click(); await until('member', () => db(`select count(*) from members where group_id='${gid}' and uid is not null`) === String(i + 2)); await A.waitForTimeout(700); }
+  });
+  it('E2E-04 A adds Dinner of 1,200 paid by B; a zero amount is refused first', async () => {
+    await open(A, `/groups/${gid}/add`);
+    await A.fill('#exp-desc', 'Dinner <img src=x onerror=alert(1)>'); await A.getByLabel('Total amount in rupees').fill('0');
+    const save = A.locator('button.btn.wide').last(); await save.click(); await A.waitForTimeout(300);
+    assert.equal(db(`select count(*) from expenses where group_id='${gid}'`), '0');
+    await A.getByLabel('Total amount in rupees').fill('1200'); await A.selectOption('#exp-paidby', { label: 'Bala' });
+    await save.dblclick();
+    await until('the expense', () => db(`select count(*) from expenses where group_id='${gid}'`) !== '0'); await A.waitForTimeout(800);
+    assert.equal(db(`select count(*)||' '||sum(amount) from expenses where group_id='${gid}'`), '1 120000', 'a double click saved it twice');
+    assert.equal(db(`select string_agg(distinct amount::text, ',') from expense_shares where group_id='${gid}'`), '40000');
+  });
+  it('E2E-05 A, B and C see 400; D sees nothing, also with the direct address', async () => {
+    for (const p of [A, B, C]) { await open(p, `/groups/${gid}`); await p.getByText('₹400').first().waitFor(); }
+    await shot(A, 'group-light');
+    await open(D, `/groups/${gid}`); const text = await D.locator('body').innerText();
+    assert.ok(!/Weekend Trip|Dinner|₹400/.test(text));
+  });
+  it('E2E-06 a script typed as a description is shown as text and does not run', async () => {
+    await open(C, `/groups/${gid}`); await C.getByText('onerror=alert(1)').first().waitFor();
+    assert.equal(await C.locator('img[src="x"]').count(), 0); assert.deepEqual(problems, []);
+  });
+  it('E2E-07 A marks 400 as paid, cannot do it twice, B confirms, the balance is zero for both', async () => {
+    await open(A, `/groups/${gid}`); 
+    for (let i = 0; i < 2; i++) {
+      await A.getByRole('button', { name: 'Mark as paid', exact: true }).first().click(); await A.waitForTimeout(200);
+      const field = A.locator('.panel input[type=text], .panel input[inputmode=decimal]').first(); await field.fill(i ? '350' : '400');
+      await A.locator('.panel button.btn').first().click(); await A.waitForTimeout(700);
+      if (i) await A.getByText('already waiting for confirmation').first().waitFor();
+      await open(A, `/groups/${gid}`);
+    }
+    assert.equal(db(`select count(*)||' '||min(status) from settlements where group_id='${gid}'`), '1 claimed');
+    await open(B, `/groups/${gid}`); await B.getByRole('button', { name: 'Yes, received' }).dblclick();
+    await until('confirmed', () => db(`select status from settlements where group_id='${gid}'`) === 'confirmed');
+    await open(A, `/groups/${gid}`); await A.reload(); await A.waitForLoadState('networkidle');
+    assert.equal(await A.getByRole('button', { name: 'Mark as paid', exact: true }).count(), 0);
+    assert.equal(await B.getByRole('button', { name: 'Yes, received' }).count(), 0);
+  });
+  it('E2E-08 B writes a reminder to C; a second one the same day is stopped, and nothing claims it was delivered', async () => {
+    await open(B, `/groups/${gid}`); await B.getByRole('button', { name: 'Write a reminder' }).first().click();
+    await B.getByRole('button', { name: 'Write the reminder' }).click();
+    await B.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await B.getByRole('button', { name: 'Copy', exact: true }).click();
+    await until('the reminder', () => db(`select count(*) from reminders where group_id='${gid}'`) === '1');
+    await B.getByText(/already sent a reminder today/).first().waitFor();
+    assert.ok(!/delivered/i.test(await B.locator('body').innerText()));
+  });
+  it('E2E-09 the creator is not offered to change a joined friend\'s UPI ID', async () => {
+    await open(A, `/groups/${gid}/members`); await A.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await A.getByText('only they can change').waitFor(); assert.ok(await A.getByRole('button', { name: 'Has left the group' }).isVisible());
+  });
+  it('E2E-10 dark mode works and stays after a refresh', async () => {
+    await open(A, '/profile/settings'); await A.getByText('Dark', { exact: true }).first().click(); await open(A, `/groups/${gid}`);
+    assert.equal(await A.evaluate(() => document.documentElement.getAttribute('data-theme')), 'dark'); await A.getByText('Weekend Trip').first().waitFor(); await shot(A, 'group-dark');
+    await open(A, `/groups/${gid}/members`); await A.getByRole('button', { name: 'Edit', exact: true }).first().click(); await shot(A, 'members-dark');
+  });
+  it('E2E-11 after signing out, private pages, Back and storage give nothing away', async () => {
+    await open(C, '/profile/settings'); await C.getByRole('button', { name: /Sign out/ }).last().click(); await C.waitForTimeout(800);
+    assert.equal(await C.evaluate(() => Object.keys(localStorage).filter((k) => /auth-token/.test(k)).length), 0);
+    await C.goBack().catch(() => {}); await C.waitForTimeout(400);
+    for (const path of [`/groups/${gid}`, '/settle', '/profile/settings', '/profile/analytics']) { await open(C, path); assert.ok(!/Weekend Trip|Dinner|Chitra/.test(await C.locator('body').innerText()), path); }
+  });
+  it('E2E-12 signing out while the server is down still removes the session from the device', async () => {
+    await open(D, '/profile/settings'); await D.route('**/auth/v1/logout**', (r) => r.fulfill({ status: 503, body: '{}' }));
+    await D.getByRole('button', { name: /Sign out/ }).last().click(); await D.waitForTimeout(1500);
+    assert.equal(await D.evaluate(() => Object.keys(localStorage).filter((k) => /auth-token/.test(k)).length), 0);
+  });
+  it('E2E-13 no page errors and no script dialogs in the whole journey', () => assert.deepEqual(problems, []));
+});

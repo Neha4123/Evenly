@@ -1,4 +1,5 @@
 -- Evenly: Versioned Legal Consent, Age Eligibility & Account Erasure Migration
+-- Run supabase/security_hardening.sql again after this file: it replaces erase_me() with a more complete one.
 -- Safe to run multiple times (idempotent). Does NOT alter existing groups, expenses, or settlements.
 -- Initial versions: Terms of Use = v1.0, Privacy Policy = v1.0 (30 December 2026).
 
@@ -73,6 +74,7 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+#variable_conflict use_column
 declare
   v_uid uuid := auth.uid();
   v_terms text := trim(coalesce(p_terms_version, ''));
@@ -258,8 +260,12 @@ begin
   end if;
 
   if to_regclass('public.members') is not null then
+    -- Only older projects keep UPI ID and phone in this table
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'members' and column_name = 'upi') then
+      execute 'update public.members set upi = '''', phone = '''' where uid = $1' using v_uid;
+    end if;
     update public.members
-       set name = 'Former member', upi = '', phone = '', erased = true, inactive = true, uid = null
+       set name = 'Former member', erased = true, inactive = true, uid = null
      where uid = v_uid;
   end if;
 end;
