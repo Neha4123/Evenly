@@ -692,9 +692,6 @@ export function OnboardingScreen() {
                 I already have an account
               </button>
             </div>
-            <p className="landing-free">
-              <strong>Free to start.</strong> No card needed.
-            </p>
           </section>
           <LandingPreview />
           <section className="stack">
