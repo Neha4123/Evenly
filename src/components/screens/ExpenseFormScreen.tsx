@@ -228,7 +228,7 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
             value={draft.amount}
             placeholder="0"
             aria-label="Total amount in rupees"
-            style={{ width: `${Math.max(2, (draft.amount || '0').length + 0.8)}ch` }}
+            style={{ width: `${(draft.amount || '0').length + 0.3}ch` }}
             onChange={(e) => patchDraft({ amount: e.target.value, error: '', bad: '' })}
           />
         </div>

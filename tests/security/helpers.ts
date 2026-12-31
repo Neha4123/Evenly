@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fromRow, GROUP_SELECT } from '../../src/utils/sync';
 import { ledger } from '../../src/utils/ledger';
+import { PRIVACY_VERSION, TERMS_VERSION } from '../../src/utils/legal';
 
 // Everything here talks to the throwaway local stack from stack.sh. No address can be passed in on purpose.
 const REST = 'http://127.0.0.1:3001';
@@ -66,7 +67,7 @@ export async function makeUser(name: string, opts: { email?: string; consent?: b
   if (made.status !== 200) throw new Error(`create ${email}: ${made.status} ${JSON.stringify(made.body)}`);
   const u = await signIn(email);
   if (opts.consent !== false && !process.env.SKIP_CONSENT) {
-    const r = await u.rpc('record_user_consent', { p_terms_version: 'v1.0', p_privacy_version: 'v1.0', p_age_confirmed: true });
+    const r = await u.rpc('record_user_consent', { p_terms_version: TERMS_VERSION, p_privacy_version: PRIVACY_VERSION, p_age_confirmed: true });
     if (r.status !== 200) throw new Error(`consent: ${JSON.stringify(r.body)}`);
   }
   return u;

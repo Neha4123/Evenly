@@ -433,3 +433,28 @@
   .landing-cta{grid-template-columns:1fr 1fr}
   .landing .legal-footer__links{justify-content:flex-start}
 }
+
+/* On a laptop every screen under the top bar is as wide as the bar, so their edges line up */
+@media (min-width:960px){
+  .top~#app{max-width:none}
+  .bub{max-width:min(88%,62ch)}
+  /* Home: the tiles beside the total end where it ends, and the suggestion leaves no gap next to it */
+  .bento{grid-template-rows:auto 1fr}
+  .bento>.span2:has(.pluscard){align-self:stretch;display:grid}
+  .bento>.suggest{grid-column:1/-1}
+}
+/* A field without a partner takes the whole row */
+.pairs>:only-child{grid-column:1/-1}
+/* The scroll marker after the question box adds no space under it */
+.askrow:has(+.threadend){margin-bottom:-14px}
+/* The ring is drawn outside the picture, so keep it inside the card */
+.av.xl{margin:5px}
+/* A link beside a heading does not push the content below further down */
+.head.sec>.link{margin:-7px 0}
+.link{text-align:left}
+.legal-footer .legal-inline-link{text-decoration:none}
+/* No loose dots when the links wrap on a phone */
+@media (max-width:460px){
+  .legal-footer__links{gap:2px 18px}
+  .legal-footer__links>span{display:none}
+}
