@@ -12,6 +12,7 @@ import {
 } from '../../store/evenlyStore';
 import { fmtDate, fmtExpenseDate } from '../../utils/format';
 import { fmt } from '../../utils/ledger';
+import { categoryLabel } from '../../utils/categories';
 import { Card, SectionTitle, SharesList, Title } from '../ui/Shared';
 
 const MODE_LABELS: Record<string, string> = {
@@ -68,6 +69,7 @@ export function ExpenseDetailScreen({ groupId, expenseId }: { groupId: string; e
         <div className="acts">
           {exp.cancelled ? <span className="chip plain">Cancelled</span> : null}
           <span className="chip plain">{MODE_LABELS[exp.mode] || exp.mode}</span>
+          {exp.category ? <span className="chip plain">{categoryLabel(exp.category)}</span> : null}
         </div>
         <table className="table">
           <tbody>

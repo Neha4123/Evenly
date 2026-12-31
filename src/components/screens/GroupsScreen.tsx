@@ -9,6 +9,7 @@ import {
   useStore,
 } from '../../store/evenlyStore';
 import { formatCode, normalizeCode } from '../../utils/format';
+import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { ledger } from '../../utils/ledger';
 import {
   Card,
@@ -23,6 +24,8 @@ import {
 export function GroupsScreen() {
   const { data, requests, route, userId, myRequests } = useStore();
   const [name, setName] = useState('');
+  const [pic, setPic] = useState<number | null>(null);
+  const [pickPic, setPickPic] = useState(false);
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
   const [error, setError] = useState('');
   const [joinCode, setJoinCode] = useState(route.joinCode ? formatCode(route.joinCode) : '');
@@ -51,7 +54,8 @@ export function GroupsScreen() {
       return;
     }
     setError('');
-    createGroup(name, friends);
+    createGroup(name, friends, pic ?? undefined);
+    setPic(null);
     setName('');
     setFriends([]);
   };
@@ -114,6 +118,22 @@ export function GroupsScreen() {
               onChange={(e) => setName(e.target.value)}
             />
           </div>
+          {pickPic ? (
+            <AvatarPicker
+              value={pic ?? -1}
+              onPick={(k) => {
+                setPic(k);
+                setPickPic(false);
+              }}
+            />
+          ) : (
+            <div className="who2" style={{ alignItems: 'center' }}>
+              {pic != null ? <Avatar avatar={pic} name="Group picture" size="sm" /> : null}
+              <button type="button" className="link small" onClick={() => setPickPic(true)}>
+                {pic != null ? 'Change group picture' : 'Choose a group picture (optional)'}
+              </button>
+            </div>
+          )}
           <FriendsInput friends={friends} onChange={setFriends} />
           <FieldError message={error} />
           <button type="submit" className="btn wide">

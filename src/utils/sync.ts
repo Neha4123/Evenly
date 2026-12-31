@@ -78,12 +78,12 @@ const DEL_OPS = {
 
 export const ROWS = {
   expenses:
-    'id,desc:description,amount,paidBy:paid_by,by:added_by,mode,date:expense_date,at,editedAt:edited_at,editedBy:edited_by,cancelled,cancelledAt:cancelled_at,cancelledBy:cancelled_by,history,parts:expense_shares(m:member_id,a:amount,w:weight,p:pct,d:disputed_at),changes:share_changes(m:member_id,at,by:by_member,was,became)',
+    'id,desc:description,amount,paidBy:paid_by,by:added_by,mode,date:expense_date,at,editedAt:edited_at,editedBy:edited_by,cancelled,cancelledAt:cancelled_at,cancelledBy:cancelled_by,history,parts:expense_shares(m:member_id,a:amount,w:weight,p:pct,d:disputed_at),changes:share_changes(m:member_id,at,by:by_member,was,became),label:expense_labels(category)',
   settlements:
     'id,from:from_member,to:to_member,amount,status,at,confirmedAt:confirmed_at,rejectedAt:rejected_at,note,ageDays:age_days,within7,undoneAt:undone_at',
 };
 
-export const GROUP_SELECT = `id,code,invite,inviteUntil:invite_until,name,owner,closed,createdAt:created_at,updatedAt:updated_at,members(id,name,erased,avatar,uid,joinedAt:joined_at,inactive,pos,contact:member_contacts(upi,phone,by:typed_by)),expenses(${ROWS.expenses}),settlements(${ROWS.settlements}),reminders(id,to:to_member,tone,via,at,sender),notices(pos,at,by:by_member,what,desc:description,was),log:group_log(pos,at,by:by_member,what,m:member_id,was,became)`;
+export const GROUP_SELECT = `id,code,invite,inviteUntil:invite_until,name,owner,closed,createdAt:created_at,updatedAt:updated_at,members(id,name,erased,avatar,uid,joinedAt:joined_at,inactive,pos,contact:member_contacts(upi,phone,by:typed_by)),expenses(${ROWS.expenses}),settlements(${ROWS.settlements}),picture:group_pictures(k),reminders(id,to:to_member,tone,via,at,sender),notices(pos,at,by:by_member,what,desc:description,was),log:group_log(pos,at,by:by_member,what,m:member_id,was,became)`;
 
 /** The web API never returns more rows than this for one list, and gives no warning when it cuts a list short. */
 export const PAGE = 1000;
@@ -151,6 +151,17 @@ export function diffGroup(prev: Group, next: Group): Array<Record<string, any>> 
   return ops;
 }
 
+/** Categories and the picture are saved apart from the money records. */
+export function diffLabels(prev: Group, next: Group): { categories: Record<string, string>; picture: number | null } | null {
+  const old = indexById(prev.expenses);
+  const categories: Record<string, string> = {};
+  next.expenses.forEach((e) => {
+    if (e.category && e.category !== old[e.id]?.category) categories[e.id] = e.category;
+  });
+  const picture = next.pic != null && next.pic !== prev.pic ? next.pic : null;
+  return Object.keys(categories).length || picture != null ? { categories, picture } : null;
+}
+
 export function rebaseGroup(
   remote: Group,
   base: Group,
@@ -161,6 +172,7 @@ export function rebaseGroup(
   const lost: string[] = [];
   if (local.name !== base.name) merged.name = local.name;
   if (!!local.closed !== !!base.closed) merged.closed = local.closed;
+  if (local.pic !== base.pic) merged.pic = local.pic;
 
   (['members', 'expenses', 'settlements', 'reminders'] as const).forEach((key) => {
     const bMap = indexById(base[key] as Array<{ id: string }>);
@@ -210,6 +222,10 @@ export function fromRow(row: any): Group {
   const byAtM = (a: any, b: any) => a.at - b.at || (a.m < b.m ? -1 : 1);
   const byAtId = (a: any, b: any) => a.at - b.at || (a.id < b.id ? -1 : 1);
 
+  const picture = Array.isArray(row.picture) ? row.picture[0] : row.picture;
+  if (picture?.k != null) g.pic = picture.k;
+  delete g.picture;
+
   g.members = (row.members || [])
     .slice()
     .sort((a: any, b: any) => a.pos - b.pos)
@@ -241,6 +257,9 @@ export function fromRow(row: any): Group {
         if (p.p != null) pcts[p.m] = p.p;
       });
       delete e.parts;
+      const label = Array.isArray(e.label) ? e.label[0] : e.label;
+      if (label?.category) e.category = label.category;
+      delete e.label;
       if (e.changes && e.changes.length) e.changes.sort(byAtM);
       else delete e.changes;
       if (Object.keys(weights).length) e.weights = weights;

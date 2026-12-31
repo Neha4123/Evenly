@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { categoryLabel } from '../../utils/categories';
 import {
   confirmSettlement,
   markPaid,
@@ -499,6 +500,17 @@ export function SplitBar({
   );
 }
 
+/** The picture its creator chose, or a friend's until then. */
+export function GroupPicture({ group, size = 'sm' }: { group: Group; size?: 'sm' | '' }) {
+  return (
+    <Avatar
+      avatar={group.pic ?? (group.members.find((m) => m.id !== meOf(group))?.avatar || group.members[0]?.avatar)}
+      name={group.name}
+      size={size}
+    />
+  );
+}
+
 export function GroupList({
   groups,
   netOf,
@@ -518,11 +530,7 @@ export function GroupList({
           node: (
             <div className="line">
               <div className="who2">
-                <Avatar
-                  avatar={g.members.find((m) => m.id !== meOf(g))?.avatar || g.members[0]?.avatar}
-                  name={g.name}
-                  size="sm"
-                />
+                <GroupPicture group={g} />
                 <div style={{ minWidth: 0 }}>
                   <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {g.name}
@@ -582,7 +590,8 @@ export function ExpenseList({
                   </strong>
                   <span className="small muted">
                     {e.paidBy === me ? 'You paid' : `${payer.name} paid`} {fmt(e.amount)}
-                    {showGroup ? ` · ${g.name}` : ''} · {fmtExpenseDate(e)}
+                    {showGroup ? ` · ${g.name}` : ''}
+                    {e.category && e.category !== 'other' ? ` · ${categoryLabel(e.category)}` : ''} · {fmtExpenseDate(e)}
                   </span>
                 </div>
               </div>

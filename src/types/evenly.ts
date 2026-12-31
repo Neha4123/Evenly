@@ -45,6 +45,7 @@ export interface Expense {
   paidBy: string;
   by: string;
   mode: SplitMode;
+  category?: string;
   shares: Record<string, number>;
   weights?: Record<string, number> | null;
   pcts?: Record<string, number> | null;
@@ -112,6 +113,8 @@ export interface Group {
   invite?: boolean;
   inviteUntil?: number | null;
   owner?: string | null;
+  /** The group's picture, chosen by its creator. */
+  pic?: number;
   closed?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -277,6 +280,17 @@ export interface ChatMessage {
   text: string;
 }
 
+/** Totals for the pilot, for administrators. Amounts are in paise and simulated. */
+export interface PilotNumbers {
+  users: number; new_users: number; active_users: number; activated_users: number;
+  groups: number; invites_shared: number; join_requests: number; join_accepted: number;
+  expenses: number; expense_value: number;
+  settlements_pending: number; settlements_done: number; settlement_days: number | null; settled_within7: number;
+  reminders: number; reminders_week: number;
+  usage: Record<string, number>;
+  categories: Record<string, number>;
+}
+
 export interface ExpenseDraft {
   id: string | null;
   groupId: string;
@@ -284,6 +298,7 @@ export interface ExpenseDraft {
   amount: string;
   paidBy: string;
   date: string;
+  category: string;
   mode: SplitMode;
   parts: Record<string, { on: boolean; val: string }>;
   items: Array<{ id: string; name: string; price: string; who: string[] }>;

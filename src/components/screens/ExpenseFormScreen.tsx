@@ -16,6 +16,7 @@ import { SPLIT_COLORS } from '../../utils/constants';
 import { uid } from '../../utils/format';
 import { computeShares, fmt, itemShares, rupees, splitRest } from '../../utils/ledger';
 import { Avatar } from '../ui/Avatar';
+import { CATEGORIES } from '../../utils/categories';
 import { RubberSegment } from '../ui/MotionBits';
 import { CalcPad, Card, FieldError, SplitBar, Title } from '../ui/Shared';
 
@@ -261,6 +262,17 @@ function ExpenseForm({ draft, group }: { draft: ExpenseDraft; group: Group }) {
             placeholder="e.g. Dinner, Cab, Groceries"
             onChange={(e) => patchDraft({ desc: e.target.value, error: '' })}
           />
+        </div>
+
+        <div className="field">
+          <label htmlFor="exp-category">Category</label>
+          <select id="exp-category" value={draft.category} onChange={(e) => patchDraft({ category: e.target.value })}>
+            {CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="pairs">

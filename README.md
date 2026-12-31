@@ -303,6 +303,7 @@ No permanent screenshot images are currently committed to this repository. Once 
 │   ├── database_integrity_undo.sql    # Takes database_integrity.sql away again
 │   ├── testing_mode.sql               # Marks pilot records as simulated; safe to repeat
 │   ├── live_updates.sql               # Tells open apps that something changed; safe to repeat
+│   ├── labels_and_pilot_numbers.sql   # Categories, group pictures, admin totals; safe to repeat
 │   ├── enforce_single_admin.sql       # Single-admin DB constraints, hardened is_admin() & trigger
 │   ├── onboarding_notifications.sql   # Preferences, delivery log, RLS & admin overview RPC
 │   ├── schema.sql                     # Fresh database schema, RLS & RPC definitions
@@ -363,7 +364,8 @@ VITE_TURNSTILE_KEY=""
 - **Health check:** `select * from app.health_check();` in the SQL Editor compares all balances with the records. Every row should say 0.
 - **Database tests:** `bash tests/security/stack.sh up existing` (or `fresh`), then `npm run test:database`. Findings and results: [EVENLY_DATABASE_AUDIT.md](EVENLY_DATABASE_AUDIT.md).
 - **Testing mode:** Run `testing_mode.sql` after all of the above. It gives expenses and settlements a `simulated` mark that the app cannot change. `TEST_MODE` in `src/utils/testing.ts` removes every payment link and UPI ID from the app.
-- **Live notifications:** Run `live_updates.sql` last, before deploying the matching app version. Without it the app still checks every 30 seconds. Browser test: `LIVE=1 bash tests/security/stack.sh up existing`, `npm run build`, then `npx tsx --test tests/e2e/live.test.ts`.
+- **Live notifications:** Run `live_updates.sql` after `testing_mode.sql`, before deploying the matching app version. Without it the app still checks every 30 seconds. Browser test: `LIVE=1 bash tests/security/stack.sh up existing`, `npm run build`, then `npx tsx --test tests/e2e/live.test.ts`.
+- **Categories, group pictures and pilot numbers:** Run `labels_and_pilot_numbers.sql` after `live_updates.sql` and before deploying the matching app version. The app cannot load groups without it.
 - **Bill amounts:** A bill must be more than ₹1 with at most two decimals, and there is no business maximum. The rule is in `src/utils/bill.ts` (form and server) and `supabase/bill_amount_rules.sql` (database). Run the SQL file before deploying the matching app version, otherwise bills above ₹1 crore are refused by the old database limit.
 
 ### 4. Configure Auth OTP template & Edge Function (welcome email + optional WhatsApp)

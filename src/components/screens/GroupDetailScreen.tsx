@@ -21,6 +21,7 @@ import {
   ExpenseList,
   SectionTitle,
   Title,
+  GroupPicture,
 } from '../ui/Shared';
 
 const settledAt = (s: Settlement) => s.confirmedAt || s.rejectedAt || s.at;
@@ -89,7 +90,10 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         </button>
       </div>
 
-      <Title text={group.name} />
+      <div className="who2" style={{ alignItems: 'center' }}>
+        <GroupPicture group={group} size="" />
+        <Title text={group.name} />
+      </div>
 
       {effectiveIsAdmin() && samplePreviewActive && data.profile.demo && sharedCount <= 1 ? (
         <div className="card sage as">

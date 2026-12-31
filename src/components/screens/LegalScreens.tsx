@@ -223,6 +223,7 @@ export function LegalDocScreen({ doc }: { doc: 'privacy' | 'terms' }) {
             <li>Name, profile details, email or phone number, and authentication credentials.</li>
             <li>Group memberships, invitations, shared expenses, balances, and payment confirmations.</li>
             <li>Notification preferences, consent records, and support requests.</li>
+            <li>Daily counts of a few actions, such as opening the app or asking the assistant, without what you wrote.</li>
           </ul>
           <p className="legal-note">
             Evenly never collects or stores UPI PINs, banking passwords, or debit card PINs.
