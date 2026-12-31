@@ -430,12 +430,13 @@ Checked on 31 December 2026 on a local copy with invented people. Details and li
 - **Groups:** only the creator lets people in, renames, invites or deletes. Nobody can change a joined friend's name or UPI ID.
 - **Expenses:** amounts, shares, dates and people are checked in the database, and a repeated request counts once.
 - **Settlement:** only the receiver confirms, once, and a payment cannot be more than what is owed.
-- **AI privacy:** emails, UPI IDs and phone numbers are removed before a request goes to the AI provider. Names, group names and amounts are sent.
+- **AI privacy:** emails, UPI IDs and phone numbers are removed before a request goes to the AI provider. Names, group names, amounts and the expenses of the group in question are sent.
 - **Limits of the prototype:** Evenly moves no money and cannot check that a UPI payment arrived. Evenly Plus charges nothing.
 
 | Tests | Command | Result |
 | --- | --- | --- |
-| Unit | `npm test` | 51 of 51 |
+| Unit | `npm test` | 108 of 108 |
+| Assistant, with a stand-in AI model ([report](EVENLY_ASSISTANT_AUDIT.md)) | `npm run test:assistant` | 82 of 82 |
 | Database, sign-in, server | `npm run test:stack up existing`, then `npm run test:security` | 131 of 131 |
 | Browser journey with four people | `npm run build`, then `npm run test:e2e` | 13 of 13 |
 

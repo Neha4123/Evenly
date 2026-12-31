@@ -1,9 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createSampleData } from '../data/sampleData';
 import {
-  answerQuestionFallback,
   askAi,
-  buildReminderFallback,
   fetchAiStatus,
   generateAiReminder,
   parseExpenseWithAi,
@@ -32,6 +30,20 @@ import type {
   SplitMode,
   ToneKey,
 } from '../types/evenly';
+import {
+  aiProblemNote,
+  amountToAsk,
+  answerLocally,
+  buildAiFacts,
+  buildReminderFallback,
+  checkAiAnswer,
+  checkAiReminder,
+  type ChatTopic,
+  clip,
+  focusGroup,
+  pickRemindTarget,
+  remindTargets,
+} from '../utils/assistant';
 import { AVATARS } from '../utils/avatarsData';
 import { TERMS_DATE } from '../utils/constants';
 import {
@@ -2170,8 +2182,7 @@ export function openAssistant(mode: 'ask' | 'remind' = 'ask', groupId?: string, 
       }
     }
   }
-  const targetG = state.data.groups.find((x) => x.id === rGroup);
-  const targetP = targetG ? pairs(targetG, meOf(targetG)).find((p) => p.other === rOther) : undefined;
+  const targetP = pickRemindTarget(remindTargets(state.data.groups, meOf), rGroup, rOther)?.p;
   const suggestedTone: ToneKey =
     targetP?.state === 'overdue' ? 'firm' : targetP?.state === 'soon' ? 'friendly' : state.data.profile.tone || 'friendly';
 
@@ -2462,7 +2473,19 @@ export function changeDraftMode(mode: SplitMode) {
   emit();
 }
 
-function applyParsedDraft(g: Group, parsed: Awaited<ReturnType<typeof parseExpenseWithAi>>['draft']) {
+/** The form the AI was started from may be closed, or on another group, by the time it answers. */
+function sameDraftWaiting(groupId: string): boolean {
+  if (!state.draft?.aiBusy) return false;
+  if (state.draft.groupId === groupId) return true;
+  patchDraft({ aiBusy: false, aiError: 'You changed the group, so nothing was filled in. Please try again.' });
+  return false;
+}
+
+function applyParsedDraft(
+  g: Group,
+  parsed: Awaited<ReturnType<typeof parseExpenseWithAi>>['draft'],
+  fromText = false
+) {
   const cur = state.draft;
   if (!cur) return;
   const nextParts = clone(cur.parts);
@@ -2479,6 +2502,13 @@ function applyParsedDraft(g: Group, parsed: Awaited<ReturnType<typeof parseExpen
       });
     }
   }
+
+  const typed = cur.aiText.replace(/,/g, '');
+  const notes = ['Filled from AI. Please review every amount and person before saving.'];
+  if (parsed.amount == null) notes.push('I found no total, so please type the amount.');
+  else if (fromText && !typed.includes(String(parsed.amount))) notes.push(`I read the total as ${fmt(Math.round(parsed.amount * 100))}. Is that right?`);
+  if (parsed.unknownPeople?.length) notes.push(`${parsed.unknownPeople.join(', ')} ${parsed.unknownPeople.length === 1 ? 'is' : 'are'} not in this group, so not included.`);
+  if (parsed.uneven) notes.push('The amounts look different per person. Set them under the split below.');
 
   const nextItems =
     parsed.items.length > 0
@@ -2500,7 +2530,7 @@ function applyParsedDraft(g: Group, parsed: Awaited<ReturnType<typeof parseExpen
     items: nextItems,
     aiBusy: false,
     aiError: '',
-    aiNote: 'Filled from AI — please review every amount and person before saving.',
+    aiNote: notes.join(' '),
   });
 }
 
@@ -2520,9 +2550,10 @@ export async function runAiParseExpense() {
   }
   patchDraft({ aiBusy: true, aiError: '', aiNote: '' });
   try {
-    const res = await parseExpenseWithAi(note, g.members.map((m) => m.name));
-    applyParsedDraft(g, res.draft);
+    const res = await parseExpenseWithAi(note, g.members.map((m) => m.name), memberOf(g, meOf(g)).name, todayIso());
+    if (sameDraftWaiting(g.id)) applyParsedDraft(g, res.draft, true);
   } catch (err) {
+    if (!sameDraftWaiting(g.id)) return;
     const message = (err as { message?: string })?.message || 'Could not parse that expense right now.';
     patchDraft({ aiBusy: false, aiError: message });
   }
@@ -2555,8 +2586,9 @@ export async function runAiScanBill(file: File) {
       reader.readAsDataURL(file);
     });
     const res = await scanBillWithAi(base64, file.type.toLowerCase(), g.members.map((m) => m.name));
-    applyParsedDraft(g, res.draft);
+    if (sameDraftWaiting(g.id)) applyParsedDraft(g, res.draft);
   } catch (err) {
+    if (!sameDraftWaiting(g.id)) return;
     const message = (err as { message?: string })?.message || 'Could not scan that bill right now.';
     patchDraft({ aiBusy: false, aiError: message });
   }
@@ -3726,35 +3758,93 @@ export function remindLimitMessage(g: Group, otherId: string, now = Date.now()):
   return '';
 }
 
-export async function generateReminder() {
-  const { remindGroup, remindOther, remindTone } = state.route;
-  const g = state.data.groups.find((x) => x.id === remindGroup);
-  if (!g) return;
-  const p = pairs(g, meOf(g)).find((x) => x.other === remindOther);
-  if (!p) return;
+/**
+ * Fetches the groups again before the assistant speaks, so a payment confirmed on another phone counts.
+ * Never replaces anything that is still being saved. Returns false when the check failed.
+ */
+async function refreshGroups(): Promise<boolean> {
+  const uidNow = state.userId;
+  const groupsNow = state.data.groups;
+  if (!supabase || !uidNow || state.samplePreviewActive) return true;
+  if (state.syncState !== 'saved' || groupsNow.some((g) => !lastSyncedGroups[g.id])) return true;
+  try {
+    const { data, error } = await supabase
+      .from('groups')
+      .select(GROUP_SELECT)
+      .abortSignal(AbortSignal.timeout(6000));
+    if (error || !Array.isArray(data)) return false;
+    // Something changed here, or someone signed out, while we were waiting.
+    if (state.userId !== uidNow || state.data.groups !== groupsNow || state.syncState !== 'saved') return true;
+    const groups = data.map(fromRow);
+    groups.forEach((g) => {
+      g.me = g.members.find((m) => m.uid === uidNow)?.id || g.members[0]?.id || 'me';
+    });
+    lastSyncedGroups = Object.fromEntries(groups.map((g) => [g.id, clone(g)]));
+    state = { ...state, data: { ...state.data, groups } };
+    emit();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-  const limitErr = remindLimitMessage(g, remindOther);
+// After the AI service says its limit is reached, it is left alone for a minute.
+let aiRestUntil = 0;
+function noteAiFailure(err: unknown) {
+  if ((err as { code?: string })?.code === 'ai_quota') aiRestUntil = Date.now() + 60_000;
+}
+
+export async function generateReminder() {
+  if (state.route.remindBusy) return;
+  const uidNow = state.userId;
+  const chosen = pickRemindTarget(remindTargets(state.data.groups, meOf), state.route.remindGroup, state.route.remindOther);
+  if (!chosen) return;
+  const remindGroup = chosen.g.id;
+  const remindOther = chosen.p.other;
+  const { remindTone } = state.route;
+  const limitErr = remindLimitMessage(chosen.g, remindOther);
   if (limitErr) {
     setRoute({ remindError: limitErr });
     return;
   }
 
-  setRoute({ remindBusy: true, remindError: '' });
+  setRoute({ remindGroup, remindOther, remindBusy: true, remindError: '' });
+  // The person may pick someone else, change the tone or sign out while this is being written.
+  const stillWanted = () => {
+    if (state.userId !== uidNow || !state.route.remindBusy) return false;
+    const r = state.route;
+    if (r.remindGroup === remindGroup && r.remindOther === remindOther && r.remindTone === remindTone) return true;
+    setRoute({ remindBusy: false });
+    return false;
+  };
+
+  await refreshGroups();
+  if (!stillWanted()) return;
+  const now = remindTargets(state.data.groups, meOf).find((t) => t.g.id === remindGroup && t.p.other === remindOther);
+  if (!now) {
+    setRoute({ remindBusy: false, remindDraft: '', remindError: `${chosen.p.name} has nothing open to remind about any more.` });
+    return;
+  }
+  const { g, p } = now;
+  const due = amountToAsk(p);
+  const myUpi = state.data.profile.upi || '';
+  let problem = '';
   if (state.aiAvailable) {
     try {
+      if (Date.now() < aiRestUntil) throw { code: 'ai_quota' };
       const res = await generateAiReminder({
         group: g.name,
         to: p.name,
         from: state.data.profile.name || 'Me',
-        amount: fmt(Math.abs(p.net)),
+        amount: fmt(due),
         days: p.days,
         state: p.state,
         tone: remindTone,
       });
-      if (res?.text) {
-        const upiSuffix = state.data.profile.upi ? ` You can send it to ${state.data.profile.upi}.` : '';
+      if (!stillWanted()) return;
+      if (checkAiReminder(res.text, { name: p.name, paise: due, days: p.days, group: g.name })) {
         setRoute({
-          remindDraft: `${res.text}${upiSuffix}`,
+          remindDraft: `${res.text}${myUpi ? ` You can send it to ${myUpi}.` : ''}`,
           remindAi: true,
           remindBusy: false,
           remindEdit: false,
@@ -3762,34 +3852,21 @@ export async function generateReminder() {
         });
         return;
       }
+      // An unusable AI text needs no error: the template says the right thing.
     } catch (err) {
-      const msg = (err as { message?: string })?.message || 'AI reminder unavailable right now.';
-      const fallback = buildReminderFallback(
-        g,
-        p,
-        remindTone,
-        state.data.profile.name || 'Me',
-        state.data.profile.upi || ''
-      );
-      setRoute({
-        remindDraft: fallback,
-        remindAi: false,
-        remindBusy: false,
-        remindEdit: false,
-        remindError: `${msg} Showing built-in template instead.`,
-      });
-      return;
+      if (!stillWanted()) return;
+      noteAiFailure(err);
+      problem = aiProblemNote(err).split('. ')[0].replace(/, so this comes straight from your records\.?$/, '').replace(/\.$/, '');
     }
   }
 
-  const fallback = buildReminderFallback(
-    g,
-    p,
-    remindTone,
-    state.data.profile.name || 'Me',
-    state.data.profile.upi || ''
-  );
-  setRoute({ remindDraft: fallback, remindAi: false, remindBusy: false, remindEdit: false });
+  setRoute({
+    remindDraft: buildReminderFallback(g, p, remindTone, state.data.profile.name || 'Me', myUpi),
+    remindAi: false,
+    remindBusy: false,
+    remindEdit: false,
+    remindError: problem ? `${problem}. Here is Evenly’s own template.` : '',
+  });
 }
 
 export function logReminder(groupId: string, toId: string, tone: ToneKey, via: string) {
@@ -3808,32 +3885,46 @@ export function logReminder(groupId: string, toId: string, tone: ToneKey, via: s
   setFlash(via === 'wa' ? 'Opened WhatsApp with your reminder. Remember to press send there.' : 'Reminder copied.');
 }
 
+const CHAT_KEEP = 40;
+let chatTopic: ChatTopic | null = null;
+
 export async function sendChatQuestion(question: string) {
   const q = sanitizeText(question, 500);
-  if (!q) return;
-  const history = [...state.route.chat, { role: 'me' as const, text: q }];
+  if (!q || state.route.chatBusy) return;
+  const before = state.route.chat;
+  if (!before.length) chatTopic = null;
+  const history = [...before, { role: 'me' as const, text: q }].slice(-CHAT_KEEP);
   setRoute({ chat: history, chatInput: '', chatBusy: true });
 
-  if (state.aiAvailable) {
-    try {
-      const res = await askAi(q, answerQuestionFallback('summary', state.data.groups, meOf));
-      if (res?.text) {
-        setRoute({ chat: [...history, { role: 'bot' as const, text: res.text }], chatBusy: false });
-        return;
-      }
-    } catch {
-      // Clearly distinguish fallback below
-      const local = answerQuestionFallback(q, state.data.groups, meOf);
-      setRoute({
-        chat: [...history, { role: 'bot' as const, text: `${local}\n\n(Built-in summary — live AI could not be reached.)` }],
-        chatBusy: false,
-      });
-      return;
-    }
+  // Signing out or switching to sample data replaces the chat, and a late answer must not follow it there.
+  const reply = (text: string) => {
+    if (state.route.chat !== history) return;
+    setRoute({ chat: [...history, { role: 'bot' as const, text }], chatBusy: false });
+  };
+
+  const fresh = await refreshGroups();
+  if (state.route.chat !== history) return;
+  const groups = state.data.groups;
+  const stale = fresh ? '' : '\n\nI could not check for newer changes just now.';
+  const local = answerLocally(q, groups, meOf, chatTopic);
+  const focus = focusGroup(q, groups, chatTopic);
+  chatTopic = local.topic || (focus && chatTopic ? { ...chatTopic, groupId: focus.id } : chatTopic);
+  const exact = local.sure ? local.text : `I can’t work that one out exactly, but here is where you stand.\n${local.text}`;
+  if (local.sure || !state.aiAvailable) {
+    reply(exact + stale);
+    return;
   }
 
-  const reply = answerQuestionFallback(q, state.data.groups, meOf);
-  setRoute({ chat: [...history, { role: 'bot' as const, text: reply }], chatBusy: false });
+  try {
+    if (Date.now() < aiRestUntil) throw { code: 'ai_quota' };
+    const res = await askAi(q, buildAiFacts(groups, meOf, focus), before.slice(-6));
+    const text = clip(res.text.replace(/\*\*/g, ''));
+    if (!checkAiAnswer(text, groups, meOf, focus).ok) throw { code: 'mismatch' };
+    reply(text + stale);
+  } catch (err) {
+    noteAiFailure(err);
+    reply(`${aiProblemNote(err)}\n${local.text}${stale}`);
+  }
 }
 
 export function getAllOpenPairs(now = Date.now()): Array<{ g: Group; p: PairSummary }> {

@@ -539,3 +539,5 @@
 }
 
 
+/* Newest answer and the question box stay above the floating menu bar */
+.threadend{height:0;margin-top:-14px;scroll-margin-bottom:calc(100px + env(safe-area-inset-bottom,0px))}

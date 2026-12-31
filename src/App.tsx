@@ -221,15 +221,17 @@ function EvenlyShell() {
                         ? 'Sample preview'
                         : 'Saved'}
               </span>
-              <button
-                type="button"
-                className="askbtn"
-                aria-label="Ask the assistant"
-                onClick={() => openAssistant('ask')}
-              >
-                <Icon d={SPARK_PATH} size={18} />
-                <span>Ask</span>
-              </button>
+              {route.sub !== 'assistant' ? (
+                <button
+                  type="button"
+                  className="askbtn"
+                  aria-label="Ask the assistant"
+                  onClick={() => openAssistant('ask')}
+                >
+                  <Icon d={SPARK_PATH} size={18} />
+                  <span>Ask</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="bell"
