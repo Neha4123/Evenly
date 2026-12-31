@@ -80,13 +80,13 @@ describe('Backup and recovery', () => {
 
 describe('Migrations', () => {
   const area = 'Migrations';
-  const files = [kind === 'older' ? 'upgrade_existing' : 'schema', 'onboarding_notifications', 'legal_consent_migration', 'enforce_single_admin', 'security_hardening', 'bill_amount_rules', 'database_integrity'].filter((f) => fs.existsSync(`${ROOT}supabase/${f}.sql`));
+  const files = [kind === 'older' ? 'upgrade_existing' : 'schema', 'onboarding_notifications', 'legal_consent_migration', 'enforce_single_admin', 'security_hardening', 'bill_amount_rules', 'database_integrity', 'testing_mode', 'live_updates'].filter((f) => fs.existsSync(`${ROOT}supabase/${f}.sql`));
   check({ id: 'DBM-01', area, severity: 'High', scenario: 'a database file that fails at its last line leaves nothing behind', pre: 'Copy of the database', op: 'Each file with an error put in before its last line', expected: 'Structure and rows unchanged' }, async (say) => {
     const s0 = q(SHAPE), d0 = dataOf(q); const bad: string[] = [];
     for (const f of files) { const t = fs.readFileSync(`${ROOT}supabase/${f}.sql`, 'utf8'); const i = t.lastIndexOf('\ncommit;'); fs.writeFileSync('/tmp/evenly-broken.sql', `${i < 0 ? t : t.slice(0, i)}\nselect 1/0;\n${i < 0 ? '' : t.slice(i)}`); const err = run('/tmp/evenly-broken.sql'); if (!err || q(SHAPE) !== s0 || dataOf(q) !== d0) bad.push(f); }
     say(`left something behind: ${bad.join(', ') || 'none'} of ${files.length} files`); assert.deepEqual(bad, []);
   });
-  check({ id: 'DBM-02', area, severity: 'High', scenario: 'running the last two files again changes nothing', pre: 'Copy of the database', op: 'Each file from security_hardening.sql on, then the last two once more, so also in the other order', expected: 'Same structure and rows' }, async (say) => {
+  check({ id: 'DBM-02', area, severity: 'High', scenario: 'running the later files again changes nothing', pre: 'Copy of the database', op: 'Each file from security_hardening.sql on, then all but the first once more, so also in the other order', expected: 'Same structure and rows' }, async (say) => {
     const s0 = q(SHAPE), d0 = dataOf(q); const e = [...files.slice(files.indexOf('security_hardening')), ...files.slice(files.indexOf('security_hardening') + 1)].map((f) => run(`${ROOT}supabase/${f}.sql`)).join(''); say(`errors: ${e || 'none'}; structure equal: ${q(SHAPE) === s0}; rows equal: ${dataOf(q) === d0}`); assert.equal(e, ''); assert.equal(q(SHAPE), s0); assert.equal(dataOf(q), d0);
   });
   check({ id: 'DBM-03', area, severity: 'Medium', scenario: 'the new file can be taken away and put back; an older backup can be upgraded', pre: 'Copy of the database with data', op: 'database_integrity_undo.sql, backup, restore, database_integrity.sql', expected: 'Rows unchanged at every step, health check 0' }, async (say) => {

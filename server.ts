@@ -881,8 +881,27 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { maxAge: '1h' }));
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            // The page names the current build's files, so browsers must check for a new one each visit.
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (/[\\/]assets[\\/][^\\/]+-[\w-]{8}\.(js|css)$/.test(filePath)) {
+            // Build files get a new name whenever they change, so they can be kept.
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+    // A file from an older build must be a plain 404, never the home page sent as a script.
+    app.use('/assets', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(404).send('File not found.');
+    });
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       const idx = path.join(distDir, 'index.html');
       if (fs.existsSync(idx)) res.sendFile(idx);
       else res.status(404).send('Build output not found.');

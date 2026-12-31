@@ -2,6 +2,7 @@ import React from 'react';
 import {
   getAlerts,
   markAlertRead,
+  markAlertUnread,
   markAllAlertsRead,
   openGroup,
   useStore,
@@ -37,7 +38,7 @@ export function AlertsScreen() {
                   className="rowbtn"
                   onClick={() => {
                     markAlertRead(a.key);
-                    if (a.g) openGroup(a.g);
+                    if (a.g && data.groups.some((g) => g.id === a.g)) openGroup(a.g);
                   }}
                 >
                   <p>{a.text}</p>
@@ -47,6 +48,14 @@ export function AlertsScreen() {
                     {a.type === 'confirm' ? <span className="chip soon">Simulated</span> : null}
                     {a.type === 'deadline' ? <span className="chip soon">7-day check</span> : null}
                   </div>
+                </button>
+                <button
+                  type="button"
+                  className="link small muted"
+                  style={{ justifySelf: 'start', minHeight: 44 }}
+                  onClick={() => (isUnread ? markAlertRead(a.key) : markAlertUnread(a.key))}
+                >
+                  {isUnread ? 'Mark as read' : 'Mark as unread'}
                 </button>
               </div>
             );

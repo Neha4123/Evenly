@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Group } from '../types/evenly';
@@ -159,4 +160,11 @@ test('stampVersions takes over the edit times of the database and ignores an emp
   assert.equal(g.expenses[0].editedAt, 5);
   stampVersions(g, { versions: { a: 99 } });
   assert.deepEqual(g.expenses.map((e: any) => e.editedAt), [99, 7]);
+});
+
+test('every place that loads groups also loads the rest of a long history', () => {
+  const store = readFileSync(new URL('../store/evenlyStore.ts', import.meta.url), 'utf8');
+  const loads = store.match(/\.select\(GROUP_SELECT\)/g)?.length;
+  assert.ok(loads);
+  assert.equal(store.match(/[( ]withFullHistory(\(row\)\)|\))/g)?.length, loads);
 });

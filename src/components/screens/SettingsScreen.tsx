@@ -30,7 +30,7 @@ import {
 } from '../../utils/legal';
 import { Avatar, AvatarPicker } from '../ui/Avatar';
 import { RubberSegment, SpringCheck, SquishSwitch } from '../ui/MotionBits';
-import { Card, FieldError, Icon, Modal, ProfileBack, SectionTitle, Title } from '../ui/Shared';
+import { Card, FieldError, Icon, Modal, ProfileBack, SectionTitle, Title, DeviceNotifications } from '../ui/Shared';
 
 const PREF_DESC: Record<string, string> = {
   expense: 'When someone adds, edits, or cancels a bill',
@@ -358,6 +358,11 @@ export function SettingsScreen() {
         </div>
       </Card>
       </div>
+
+      <Card className="stack">
+        <SectionTitle>Sound and device notifications</SectionTitle>
+        <DeviceNotifications prefs={data.profile.prefs} />
+      </Card>
 
       <Card className="stack">
         <SectionTitle>In-app alerts</SectionTitle>

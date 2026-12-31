@@ -21,6 +21,7 @@ import type {
   ExpenseDraft,
   Group,
   JoinRequest,
+  MyJoinRequest,
   Member,
   NavTab,
   NotificationPreferences,
@@ -69,6 +70,7 @@ import {
 import { alerts, computeShares, DAY, fmt, itemShares, ledger, pairs, rupees } from '../utils/ledger';
 import { billPaiseError, parseBillAmount } from '../utils/bill';
 import { reminderPayLine } from '../utils/testing';
+import { chimeOnce, prepareSound, showOnDevice } from '../lib/notify';
 import {
   applyNavSnapshot,
   isNavSnapshot,
@@ -195,6 +197,9 @@ export interface StoreSnapshot {
   route: RouteState;
   draft: ExpenseDraft | null;
   requests: JoinRequest[];
+  myRequests: MyJoinRequest[];
+  /** The newest thing that just arrived, shown for a few seconds. */
+  toast: { key: string; text: string; more: number } | null;
   syncState: 'preview' | 'saved' | 'saving' | 'offline' | 'error';
   syncError: string;
   aiAvailable: boolean;
@@ -324,6 +329,8 @@ let state: StoreSnapshot = {
   route: { ...initialRoute },
   draft: null,
   requests: [],
+  myRequests: [],
+  toast: null,
   syncState: isSupabaseConfigured ? 'saved' : 'preview',
   syncError: '',
   aiAvailable: false,
@@ -930,8 +937,8 @@ export function effectiveIsAdmin(): boolean {
   });
 }
 
-export function getAlerts(now = Date.now()) {
-  const raw = alerts(state.data.groups, now, meOf);
+export function getAlerts(now = Date.now(), groups = state.data.groups) {
+  const raw = alerts(groups, now, meOf);
   const reqAlerts = state.requests.map((r) => ({
     key: `req:${r.id}`,
     type: 'request' as const,
@@ -939,7 +946,20 @@ export function getAlerts(now = Date.now()) {
     g: r.groupId,
     text: `${r.name} asked to join ${r.groupName}.`,
   }));
-  const all = [...reqAlerts, ...raw].sort((a, b) => b.at - a.at);
+  const mine = state.myRequests
+    .filter((r) => r.status !== 'pending' && now - r.at < 14 * DAY)
+    .map((r) => ({
+      key: `mr:${r.id}:${r.status}`,
+      type: 'invite' as const,
+      at: r.at,
+      g: '',
+      text:
+        r.status === 'accepted'
+          ? `You were let into ${r.groupName}.`
+          : `Your request to join ${r.groupName} was declined.`,
+    }));
+  const account = (state.data.profile.events || []).map((e) => ({ ...e, type: 'security' as const, g: '' }));
+  const all = [...reqAlerts, ...mine, ...account, ...raw].sort((a, b) => b.at - a.at);
   return all.filter((a) => prefOn(state.data.profile.prefs, a.type === 'request' ? 'invite' : a.type));
 }
 
@@ -961,6 +981,182 @@ function readJoinHash() {
       emit();
     }
   }
+}
+
+type JoinRow = { id: string; group_id: string; user_id: string; name: string; note: string | null; at: number };
+
+/** Requests for me to answer. My own requests to join other groups are not for me to answer. */
+async function loadJoinRequests(userId: string) {
+  return supabase!
+    .from('join_requests')
+    .select('id,group_id,user_id,name,note,at,status')
+    .eq('status', 'pending')
+    .neq('user_id', userId);
+}
+
+function toJoinRequests(rows: JoinRow[], groups: Group[]): JoinRequest[] {
+  return rows.map((r) => ({
+    id: r.id,
+    groupId: r.group_id,
+    groupName: groups.find((g) => g.id === r.group_id)?.name || 'Group',
+    userId: r.user_id,
+    name: r.name,
+    note: r.note || '',
+    at: Number(r.at) || Date.now(),
+  }));
+}
+
+/** Null when it could not be loaded, for example before live_updates.sql is installed. */
+async function loadMyRequests(): Promise<MyJoinRequest[] | null> {
+  const { data, error } = await supabase!.rpc('my_join_requests');
+  if (error || !Array.isArray(data)) return null;
+  return data.map((r: { id: string; group_name: string; status: MyJoinRequest['status']; at: number }) => ({
+    id: r.id,
+    groupName: r.group_name,
+    status: r.status,
+    at: Number(r.at) || Date.now(),
+  }));
+}
+
+/* ---------------- Live updates ---------------- */
+
+let liveUser = '';
+let stopLiveNow: (() => void) | null = null;
+let announced: Set<string> | null = null;
+let liveBusy = false;
+let liveAgain = false;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Tells the person about anything new. The first call after signing in only learns what is already there. */
+function announceNew(list: ReturnType<typeof getAlerts>) {
+  if (state.samplePreviewActive) return;
+  const first = announced === null;
+  const known = (announced = announced || new Set<string>());
+  const read = state.data.profile.read || {};
+  const fresh = list.filter((a) => !known.has(a.key) && !read[a.key]);
+  list.forEach((a) => known.add(a.key));
+  if (first || !fresh.length) return;
+  const [newest] = fresh;
+  const muted = !prefOn(state.data.profile.prefs, 'sound');
+  if (document.hidden && prefOn(state.data.profile.prefs, 'device')) {
+    void showOnDevice(newest.text, newest.key, muted).then((shown) => {
+      if (!shown && !muted) void chimeOnce(newest.key);
+    });
+  } else if (!muted) void chimeOnce(newest.key);
+  state = { ...state, toast: { key: newest.key, text: newest.text, more: fresh.length - 1 } };
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(dismissToast, 7000);
+  emit();
+}
+
+export function dismissToast() {
+  if (!state.toast) return;
+  state = { ...state, toast: null };
+  emit();
+}
+
+export function openToast() {
+  // The change may still be held back so that Undo stays correct. Looking at it matters more now.
+  undoSnapshot = null;
+  undoGroupId = null;
+  state = { ...state, toast: null };
+  openAlerts();
+  void refreshLive();
+}
+
+/** Loads what changed for me. Runs one at a time, and never replaces something that is still being saved. */
+async function refreshLive(): Promise<void> {
+  if (liveBusy) {
+    liveAgain = true;
+    return;
+  }
+  const uidNow = state.userId;
+  if (!supabase || !uidNow || uidNow !== liveUser || state.samplePreviewActive) return;
+  liveBusy = true;
+  const groupsNow = state.data.groups;
+  try {
+    const [groups, reqRes, myRequests] = await Promise.all([fetchGroups(uidNow), loadJoinRequests(uidNow), loadMyRequests()]);
+    if (state.userId !== uidNow) return;
+    if (!reqRes.error) state = { ...state, requests: toJoinRequests(reqRes.data || [], groups || state.data.groups) };
+    if (myRequests) state = { ...state, myRequests };
+    if (groups) {
+      announceNew(getAlerts(Date.now(), groups));
+      // Undo puts back everything as it was, so newer data waits until Undo is gone.
+      // The same goes for a change made here in the meantime.
+      if (undoSnapshot || state.data.groups !== groupsNow || state.syncState === 'saving') liveAgain = true;
+      else applyGroups(groups);
+    }
+    emit();
+  } catch {
+    // Offline or a slow connection: the next change, or the regular check, tries again.
+  } finally {
+    liveBusy = false;
+    if (liveAgain) {
+      liveAgain = false;
+      setTimeout(() => void refreshLive(), 1500);
+    }
+  }
+}
+
+function startLive(userId: string) {
+  if (!supabase || typeof window === 'undefined' || liveUser === userId) return;
+  stopLive();
+  liveUser = userId;
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  const check = () => {
+    if (soon) clearTimeout(soon);
+    soon = setTimeout(() => void refreshLive(), 250);
+  };
+  const client = supabase;
+  const channel = client
+    .channel(`pulse:${userId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'user_pulse', filter: `user_id=eq.${userId}` }, check)
+    // Anything that changed while the connection was down is picked up when it is back.
+    .subscribe((status) => status === 'SUBSCRIBED' && check());
+  const whenVisible = () => !document.hidden && check();
+  const timer = setInterval(whenVisible, 30_000); // also covers a blocked live connection and the 7-day marks
+  const fromDevice = (e: MessageEvent) => e.data === 'open-alerts' && openToast();
+  const unprepare = prepareSound();
+  document.addEventListener('visibilitychange', whenVisible);
+  window.addEventListener('online', check);
+  navigator.serviceWorker?.addEventListener('message', fromDevice);
+  stopLiveNow = () => {
+    if (soon) clearTimeout(soon);
+    clearInterval(timer);
+    unprepare();
+    document.removeEventListener('visibilitychange', whenVisible);
+    window.removeEventListener('online', check);
+    navigator.serviceWorker?.removeEventListener('message', fromDevice);
+    void client.removeChannel(channel);
+  };
+}
+
+function stopLive() {
+  stopLiveNow?.();
+  stopLiveNow = null;
+  liveUser = '';
+  announced = null;
+  liveAgain = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  if (state.toast) state = { ...state, toast: null };
+}
+
+/** Keeps the last few account events, such as a new password, in the notification history. */
+function noteAccountEvent(text: string) {
+  if (!state.userId) return;
+  const at = Date.now();
+  updateData((d) => {
+    d.profile.events = [...(d.profile.events || []), { key: `s:${at}`, at, text }].slice(-10);
+  });
+  void syncProfileToSupabase();
+  announceNew(getAlerts());
+}
+
+export function answerNotifyQuestion() {
+  updateData((d) => {
+    d.profile.askedNotify = true;
+  });
+  void syncProfileToSupabase();
 }
 
 async function hydrateSupabaseUser(
@@ -985,7 +1181,7 @@ async function hydrateSupabaseUser(
     syncError: '',
   };
   try {
-    const [profileRes, groupsRes, adminRes, reqRes] = await Promise.all([
+    const [profileRes, groupsRes, adminRes, reqRes, myRequests] = await Promise.all([
       supabase
         .from('private_docs')
         .select('data')
@@ -994,7 +1190,8 @@ async function hydrateSupabaseUser(
         .maybeSingle(),
       supabase.from('groups').select(GROUP_SELECT),
       supabase.rpc('is_admin'),
-      supabase.from('join_requests').select('id,group_id,user_id,name,note,at,status').eq('status', 'pending'),
+      loadJoinRequests(user.id),
+      loadMyRequests(),
     ]);
 
     if (opts.initialBoot) {
@@ -1032,17 +1229,7 @@ async function hydrateSupabaseUser(
     });
     nextData.profile = sanitizeAdminOnlyProfileFlags(nextData.profile, verifiedAdmin);
 
-    const joinRequests: JoinRequest[] = Array.isArray(reqRes.data)
-      ? reqRes.data.map((r) => ({
-          id: r.id,
-          groupId: r.group_id,
-          groupName: nextData.groups.find((g) => g.id === r.group_id)?.name || 'Group',
-          userId: r.user_id,
-          name: r.name,
-          note: r.note || '',
-          at: Number(r.at) || Date.now(),
-        }))
-      : [];
+    const joinRequests = toJoinRequests(reqRes.data || [], nextData.groups);
 
     const userMeta = (user as { user_metadata?: Record<string, unknown> }).user_metadata;
     let resolvedConsent: ConsentRecord | null =
@@ -1085,6 +1272,7 @@ async function hydrateSupabaseUser(
       consentCheckDone: true,
       authChecked: true,
       requests: joinRequests,
+      myRequests: myRequests || state.myRequests,
       syncState: state.samplePreviewActive ? 'preview' : 'saved',
       syncError: '',
     };
@@ -1092,6 +1280,8 @@ async function hydrateSupabaseUser(
       sampleBackupData = null;
     }
     await loadNotificationPreferences(user.id, { skipEmit: true });
+    startLive(user.id);
+    announceNew(getAlerts());
     if (verifiedAdmin) {
       void fetchScoreboardTotals();
       void fetchAdminNotificationOverview();
@@ -1445,6 +1635,7 @@ async function runInitialBoot(forceRetry = false): Promise<void> {
         }
         if (event === 'SIGNED_OUT' || !session?.user) {
           if (isInitialBootRunning && event === 'INITIAL_SESSION') return;
+          stopLive();
           lastSyncedGroups = {};
           undoSnapshot = null;
           sampleBackupData = null;
@@ -1453,6 +1644,7 @@ async function runInitialBoot(forceRetry = false): Promise<void> {
             ...state,
             data: createEmptyData(),
             requests: [],
+            myRequests: [],
             draft: null,
             userId: null,
             userEmail: null,
@@ -1766,6 +1958,7 @@ export async function verifyEmailOtp(
     void acceptLatestLegalConsent('signup');
     // Non-blocking welcome email (+ optional WhatsApp if opted in & configured)
     void triggerWelcomeNotifications();
+    noteAccountEvent('Your email address is verified. Welcome to Evenly.');
     setFlash('Email verified! Welcome to Evenly.');
     return { error: '' };
   } catch (err) {
@@ -1830,6 +2023,7 @@ export async function updateAccountPassword(password: string): Promise<string> {
     const { error } = await supabase.auth.updateUser({ password });
     if (error) return mapAuthError(error);
     state = { ...state, route: { ...state.route, authMode: null, flash: 'Password updated.' } };
+    noteAccountEvent('Your password was changed. If that was not you, reset it from the sign-in page.');
     pendingHistoryMode = 'replace';
     emit(true);
     return '';
@@ -1849,6 +2043,7 @@ async function endSession() {
 
 export async function signOutAccount() {
   await endSession();
+  stopLive();
   lastSyncedGroups = {};
   undoSnapshot = null;
   sampleBackupData = null;
@@ -1857,6 +2052,7 @@ export async function signOutAccount() {
     ...state,
     data: createEmptyData(),
     requests: [],
+    myRequests: [],
     draft: null,
     userId: null,
     userEmail: null,
@@ -1917,6 +2113,7 @@ export async function requestToJoinGroup(rawCode: string, note = ''): Promise<st
       return 'Could not send the join request right now.';
     }
     setFlash('Join request sent to the group owner.');
+    void refreshLive();
     return '';
   } catch {
     return 'Could not send the join request right now.';
@@ -2332,6 +2529,14 @@ export function markAllAlertsRead() {
     list.forEach((a) => {
       d.profile.read[a.key] = now;
     });
+  });
+  void syncProfileToSupabase();
+}
+
+export function markAlertUnread(key: string) {
+  updateData((d) => {
+    d.profile.read = { ...(d.profile.read || {}) };
+    delete d.profile.read[key];
   });
   void syncProfileToSupabase();
 }
@@ -3652,6 +3857,7 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
         };
       }
       await endSession();
+  stopLive();
       lastSyncedGroups = {};
       undoSnapshot = null;
       sampleBackupData = null;
@@ -3720,6 +3926,7 @@ export async function eraseAllData() {
       const { error } = await supabase.rpc('erase_me');
       if (error) throw error;
       await endSession();
+  stopLive();
     } catch {
       setFlash('Could not erase account data from the server right now.');
       return;
@@ -3784,26 +3991,38 @@ async function refreshGroups(): Promise<boolean> {
   const uidNow = state.userId;
   const groupsNow = state.data.groups;
   if (!supabase || !uidNow || state.samplePreviewActive) return true;
-  if (state.syncState !== 'saved' || groupsNow.some((g) => !lastSyncedGroups[g.id])) return true;
+  if (!canReplaceGroups()) return true;
   try {
-    const { data, error } = await supabase
-      .from('groups')
-      .select(GROUP_SELECT)
-      .abortSignal(AbortSignal.timeout(6000));
-    if (error || !Array.isArray(data)) return false;
+    const groups = await fetchGroups(uidNow);
+    if (!groups) return false;
     // Something changed here, or someone signed out, while we were waiting.
-    if (state.userId !== uidNow || state.data.groups !== groupsNow || state.syncState !== 'saved') return true;
-    const groups = data.map(fromRow);
-    groups.forEach((g) => {
-      g.me = g.members.find((m) => m.uid === uidNow)?.id || g.members[0]?.id || 'me';
-    });
-    lastSyncedGroups = Object.fromEntries(groups.map((g) => [g.id, clone(g)]));
-    state = { ...state, data: { ...state.data, groups } };
-    emit();
+    if (state.userId === uidNow && state.data.groups === groupsNow && applyGroups(groups)) emit();
     return true;
   } catch {
     return false;
   }
+}
+
+async function fetchGroups(userId: string): Promise<Group[] | null> {
+  const { data, error } = await supabase!.from('groups').select(GROUP_SELECT).abortSignal(AbortSignal.timeout(6000));
+  if (error || !Array.isArray(data)) return null;
+  const groups = (await Promise.all(data.map(withFullHistory))).map(fromRow);
+  groups.forEach((g) => {
+    g.me = g.members.find((m) => m.uid === userId)?.id || g.members[0]?.id || 'me';
+  });
+  return groups;
+}
+
+/** False while something here still has to be saved: it must not be overwritten. */
+function canReplaceGroups(): boolean {
+  return state.syncState === 'saved' && state.data.groups.every((g) => lastSyncedGroups[g.id]);
+}
+
+function applyGroups(groups: Group[]): boolean {
+  if (!canReplaceGroups()) return false;
+  lastSyncedGroups = Object.fromEntries(groups.map((g) => [g.id, clone(g)]));
+  state = { ...state, data: { ...state.data, groups } };
+  return true;
 }
 
 // After the AI service says its limit is reached, it is left alone for a minute.
@@ -3900,7 +4119,13 @@ export function logReminder(groupId: string, toId: string, tone: ToneKey, via: s
     },
     { touchedGroupId: groupId }
   );
-  setFlash(via === 'wa' ? 'Opened WhatsApp with your reminder. Remember to press send there.' : 'Reminder copied.');
+  setFlash(
+    via === 'wa'
+      ? 'Opened WhatsApp with your reminder. Remember to press send there.'
+      : via === 'in_app'
+        ? 'Reminder sent in Evenly.'
+        : 'Reminder copied.'
+  );
 }
 
 const CHAT_KEEP = 40;

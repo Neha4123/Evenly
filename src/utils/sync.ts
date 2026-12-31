@@ -83,7 +83,7 @@ export const ROWS = {
     'id,from:from_member,to:to_member,amount,status,at,confirmedAt:confirmed_at,rejectedAt:rejected_at,note,ageDays:age_days,within7,undoneAt:undone_at',
 };
 
-export const GROUP_SELECT = `id,code,invite,inviteUntil:invite_until,name,owner,closed,createdAt:created_at,updatedAt:updated_at,members(id,name,erased,avatar,uid,joinedAt:joined_at,inactive,pos,contact:member_contacts(upi,phone,by:typed_by)),expenses(${ROWS.expenses}),settlements(${ROWS.settlements}),reminders(id,to:to_member,tone,via,at),notices(pos,at,by:by_member,what,desc:description,was),log:group_log(pos,at,by:by_member,what,m:member_id,was,became)`;
+export const GROUP_SELECT = `id,code,invite,inviteUntil:invite_until,name,owner,closed,createdAt:created_at,updatedAt:updated_at,members(id,name,erased,avatar,uid,joinedAt:joined_at,inactive,pos,contact:member_contacts(upi,phone,by:typed_by)),expenses(${ROWS.expenses}),settlements(${ROWS.settlements}),reminders(id,to:to_member,tone,via,at,sender),notices(pos,at,by:by_member,what,desc:description,was),log:group_log(pos,at,by:by_member,what,m:member_id,was,became)`;
 
 /** The web API never returns more rows than this for one list, and gives no warning when it cuts a list short. */
 export const PAGE = 1000;

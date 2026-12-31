@@ -10,6 +10,7 @@ import {
   openMoreSub,
   recordReceived,
   rejectSettlement,
+  togglePref,
   undoConfirmation,
   withdrawSettlement,
 } from '../../store/evenlyStore';
@@ -20,12 +21,14 @@ import {
   fmtExpenseDate,
   peopleCount,
   plural,
+  prefOn,
   waPhone,
 } from '../../utils/format';
 import { calc, DAY, dueWhen, fmt, live, lots, remainingToPay, toPaise } from '../../utils/ledger';
 import { SIMULATE_ASK, SIMULATED } from '../../utils/testing';
 import { Avatar } from './Avatar';
-import { AnimatedList, FocusIn, SpotlightCard, StarBorder } from './MotionBits';
+import { askDevicePermission, devicePermission, playChime } from '../../lib/notify';
+import { AnimatedList, FocusIn, SpotlightCard, SquishSwitch, StarBorder } from './MotionBits';
 
 export function LogoMark() {
   return (
@@ -765,9 +768,63 @@ export function ReminderHistory({ group, otherId }: { group: Group; otherId: str
           <span>
             {fmtDate(r.at)} · {r.tone || 'friendly'}
           </span>
-          <span className="muted">{r.via === 'wa' ? 'WhatsApp' : 'Copied'}</span>
+          <span className="muted">{r.via === 'wa' ? 'WhatsApp' : r.via === 'in_app' ? 'In Evenly' : 'Copied'}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Sound and device notifications, for this person and this device. */
+export function DeviceNotifications({ prefs }: { prefs: Record<string, boolean> }) {
+  const [permission, setPermission] = useState(devicePermission);
+  const [heard, setHeard] = useState('');
+  const sound = prefOn(prefs, 'sound');
+  const device = permission === 'granted' && prefOn(prefs, 'device');
+  const words = {
+    granted: 'Shown while Evenly is open in the background',
+    default: 'Off. Turn on and your browser will ask you once',
+    denied: 'Blocked in your browser settings. Notifications still show inside Evenly',
+    unsupported: 'Not available in this browser. Notifications still show inside Evenly',
+  }[permission];
+  return (
+    <div className="stack">
+      <div className="prefs">
+        <div className="pref" data-on={sound ? 'true' : undefined}>
+          <label className="pref-words" htmlFor="pref-sound">
+            <b>Notification sound</b>
+            <span className="small muted">A short, soft sound when something new arrives</span>
+          </label>
+          <SquishSwitch id="pref-sound" checked={sound} ariaLabel="Notification sound" onChange={(on) => togglePref('sound', on)} />
+        </div>
+        <div className="pref" data-on={device ? 'true' : undefined}>
+          <label className="pref-words" htmlFor="pref-device">
+            <b>Device notifications</b>
+            <span className="small muted">{words}</span>
+          </label>
+          <SquishSwitch
+            id="pref-device"
+            checked={device}
+            ariaLabel="Device notifications"
+            onChange={(on) => {
+              togglePref('device', on);
+              if (on) void askDevicePermission().then(setPermission);
+            }}
+          />
+        </div>
+      </div>
+      <div className="acts">
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={() => setHeard(playChime() ? 'Played. If you heard nothing, check silent mode and volume.' : 'Your browser is blocking sound here.')}
+        >
+          Play the sound
+        </button>
+        <span className="small muted" role="status">
+          {heard}
+        </span>
+      </div>
     </div>
   );
 }

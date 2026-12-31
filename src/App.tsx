@@ -23,6 +23,7 @@ import { isSupabaseConfigured } from './lib/supabase';
 import {
   bootStore,
   clearFlash,
+  dismissToast,
   disposeStoreListeners,
   effectiveIsAdmin,
   getUnreadCount,
@@ -30,6 +31,7 @@ import {
   navTo,
   openAlerts,
   openAssistant,
+  openToast,
   performUndo,
   retryAppInitialization,
   togglePreviewAdmin,
@@ -84,6 +86,7 @@ function EvenlyShell() {
     initStatus,
     initError,
     initRetrying,
+    toast,
   } = useStore();
 
   useEffect(() => {
@@ -249,6 +252,18 @@ function EvenlyShell() {
               </button>
             </div>
           </header>
+        ) : null}
+
+        {toast && showChrome ? (
+          <div className="livetoast" role="status">
+            <button type="button" className="rowbtn" onClick={openToast}>
+              <strong>{toast.text}</strong>
+              {toast.more > 0 ? <span className="small muted"> and {toast.more} more</span> : null}
+            </button>
+            <button type="button" className="link small muted" aria-label="Dismiss notification" onClick={dismissToast}>
+              ×
+            </button>
+          </div>
         ) : null}
 
         {route.flash ? (
