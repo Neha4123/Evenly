@@ -17,7 +17,7 @@ const phoneOf = (name: string) => sql(`select c.phone from members m join member
 async function page() {
   const p = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: 'dark', reducedMotion: 'reduce' })).newPage();
   p.setDefaultTimeout(8000);
-  await p.addInitScript(() => { (window as any).opened = []; window.open = (u) => { (window as any).opened.push(String(u)); return null; }; });
+  await p.addInitScript(() => { (window as any).opened = []; window.open = (u) => { (window as any).opened.push(String(u)); return (window as any).blocked ? null : ({} as Window); }; });
   return p;
 }
 
@@ -48,8 +48,9 @@ describe('Adding and inviting people', () => {
     await A.fill('#friend-phone', '98765 43210');
     await A.getByRole('button', { name: 'Create group', exact: true }).click(); await A.getByText(/to add Kabir first/).waitFor();
     await addFriend.click(); await A.getByRole('button', { name: 'Create group', exact: true }).click();
-    const invite = A.getByRole('link', { name: 'Invite: Kabir, on WhatsApp' }); await invite.waitFor(); await shot(A, 'after-creating');
+    const invite = A.getByRole('link', { name: 'Open again: Kabir, on WhatsApp' }); await invite.waitFor(); await shot(A, 'after-creating');
     [gid, code] = sql(`select id||' '||code from groups where name='New year party' order by created_at desc limit 1`).split(' ');
+    assert.deepEqual(await opened(A), [await invite.getAttribute('href')], 'the chat did not open by itself');
     const url = new URL((await invite.getAttribute('href'))!);
     assert.equal(`${url.host}${url.pathname}`, 'wa.me/919876543210');
     const text = url.searchParams.get('text')!; assert.match(text, /^Hi Kabir! This is Asha\. Welcome/);
@@ -57,11 +58,12 @@ describe('Adding and inviting people', () => {
   });
   it('INV-03 a person added later is saved and WhatsApp opens on their chat in the same tap', async () => {
     await A.getByRole('button', { name: 'Add a person' }).click(); await A.fill('#m-name', 'Meera'); await shot(A, 'add-person');
+    await A.setViewportSize({ width: 1280, height: 800 }); await shot(A, 'add-person-laptop'); await A.setViewportSize({ width: 360, height: 780 });
     const add = A.getByRole('button', { name: 'Add and invite' });
-    await add.click(); await A.getByText('Enter their WhatsApp number').waitFor(); assert.deepEqual(await opened(A), []);
+    await add.click(); await A.getByText('Enter their WhatsApp number').waitFor(); assert.equal((await opened(A)).length, 1);
     await A.fill('#m-phone', '9876543210'); await add.click(); await A.getByText('Kabir is already in this group with that number.').waitFor();
     await A.fill('#m-phone', '98200 11122'); await add.click(); await A.getByText('is in the group').waitFor(); await shot(A, 'added');
-    const [url, more] = await opened(A); assert.equal(more, undefined); assert.match(url, /^https:\/\/wa\.me\/919820011122\?text=Hi%20Meera/);
+    const [, url, more] = await opened(A); assert.equal(more, undefined); assert.match(url, /^https:\/\/wa\.me\/919820011122\?text=Hi%20Meera/);
     await until('Meera', () => phoneOf('Meera') === '+919820011122'); assert.equal(phoneOf('Kabir'), '+919876543210');
     await A.getByRole('button', { name: 'Done' }).click(); await A.getByRole('button', { name: 'People (3)' }).click();
     assert.equal(await A.getByRole('link', { name: /Invite on WhatsApp/ }).count(), 2); await shot(A, 'people');

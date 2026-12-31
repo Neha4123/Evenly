@@ -62,7 +62,7 @@ import {
   uid,
   waPhone,
 } from '../utils/format';
-import { INVITED_KEY } from '../utils/invited';
+import { INVITED_KEY, noteJustMade } from '../utils/invited';
 import {
   canUseSamplePreview,
   canViewAdminFeatures,
@@ -3342,6 +3342,7 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
       });
   }
 
+  if (members.length > 1) noteJustMade(g.id);
   setFlash(`Created “${g.name}”.`);
   openGroup(g.id);
   return g;

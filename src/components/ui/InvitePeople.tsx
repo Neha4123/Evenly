@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { addMember, useStore } from '../../store/evenlyStore';
 import type { Group, Member } from '../../types/evenly';
 import { inviteOpen, inviteText, waPhone, waUrl } from '../../utils/format';
-import { alreadyInvited, noteInvited } from '../../utils/invited';
+import { alreadyInvited, noteInvited, takeJustMade } from '../../utils/invited';
 import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from './Avatar';
 import { Card, FieldError, SectionTitle } from './Shared';
@@ -55,6 +55,20 @@ export function WhatsAppInviteLink({
 export function InviteFriendsCard({ group }: { group: Group }) {
   const [hidden, setHidden] = useState(false);
   const [sentNow, setSentNow] = useState<string[]>([]);
+  const { data } = useStore();
+
+  // Browsers allow one new window shortly after a tap, so the first friend's chat opens and the rest have a button.
+  useEffect(() => {
+    const first = waitingFor(group)[0];
+    const href = first && inviteHref(group, first, data.profile.name);
+    if (!href || !takeJustMade(group.id)) return;
+    const opened = window.open(href, '_blank');
+    if (!opened) return;
+    opened.opener = null;
+    noteInvited(group.id, first.id);
+    setSentNow([first.id]);
+  }, [group.id, group.code]);
+
   const people = waitingFor(group).filter((m) => sentNow.includes(m.id) || !alreadyInvited(group.id, m.id));
   if (hidden || !people.length || !inviteOpen(group)) return null;
   const left = people.filter((m) => !sentNow.includes(m.id)).length;

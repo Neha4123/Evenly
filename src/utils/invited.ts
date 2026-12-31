@@ -12,6 +12,15 @@ function read(): string[] {
 
 export const alreadyInvited = (groupId: string, memberId: string) => read().includes(`${groupId}/${memberId}`);
 
+// The group made a moment ago with friends in it: its first invite opens by itself.
+let justMade = '';
+export const noteJustMade = (groupId: string) => { justMade = groupId; };
+export function takeJustMade(groupId: string): boolean {
+  if (justMade !== groupId) return false;
+  justMade = '';
+  return true;
+}
+
 export function noteInvited(groupId: string, memberId: string) {
   const id = `${groupId}/${memberId}`;
   try {
