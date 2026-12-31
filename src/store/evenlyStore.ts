@@ -1159,16 +1159,22 @@ export function answerNotifyQuestion() {
   void syncProfileToSupabase();
 }
 
+/** When the signed-in account was made, as the sign-in service reports it. */
+let signUp: { id: string; at: number } | null = null;
+
 async function hydrateSupabaseUser(
   user: {
     id: string;
     email?: string | null;
     email_confirmed_at?: string | null;
     is_anonymous?: boolean;
+    created_at?: string;
   },
   opts: { initialBoot?: boolean; markReadyOnComplete?: boolean } = {}
 ) {
   if (!supabase) return;
+  const madeAt = Date.parse(user.created_at || '');
+  if (madeAt) signUp = { id: user.id, at: madeAt };
   const emailConfirmed = Boolean(user.email_confirmed_at);
   const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
   state = {
@@ -1209,6 +1215,8 @@ async function hydrateSupabaseUser(
     if (profileRes.data?.data && typeof profileRes.data.data === 'object') {
       nextData.profile = { ...nextData.profile, ...(profileRes.data.data as Partial<DataState['profile']>) };
     }
+
+    if (signUp?.id === user.id) nextData.profile.createdAt = signUp.at;
 
     lastSyncedGroups = {};
     if (Array.isArray(groupsRes.data)) {
@@ -4149,10 +4157,20 @@ export async function sendChatQuestion(question: string) {
   if (state.route.chat !== history) return;
   const groups = state.data.groups;
   const stale = fresh ? '' : '\n\nI could not check for newer changes just now.';
-  const local = answerLocally(q, groups, meOf, chatTopic);
+  if (supabase && state.userId && signUp?.id !== state.userId) {
+    const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    const at = Date.parse(data.user?.created_at || '');
+    if (data.user && at) signUp = { id: data.user.id, at };
+    if (state.route.chat !== history) return;
+  }
+  const local = answerLocally(q, groups, meOf, chatTopic, Date.now(), {
+    name: state.data.profile.name,
+    email: state.userEmail,
+    joinedAt: state.userId ? signUp?.id === state.userId ? signUp.at : null : state.data.profile.createdAt,
+  });
   const focus = focusGroup(q, groups, chatTopic);
   chatTopic = local.topic || (focus && chatTopic ? { ...chatTopic, groupId: focus.id } : chatTopic);
-  const exact = local.sure ? local.text : `I can’t work that one out exactly, but here is where you stand.\n${local.text}`;
+  const exact = local.sure || local.cannot ? local.text : `I can’t work that one out exactly, but here is where you stand.\n${local.text}`;
   if (local.sure || !state.aiAvailable) {
     reply(exact + stale);
     return;
@@ -4166,7 +4184,8 @@ export async function sendChatQuestion(question: string) {
     reply(text + stale);
   } catch (err) {
     noteAiFailure(err);
-    reply(`${aiProblemNote(err)}\n${local.text}${stale}`);
+    const wrong = (err as { code?: string })?.code === 'mismatch';
+    reply(local.cannot && wrong ? local.text : `${aiProblemNote(err)}\n${local.text}${stale}`);
   }
 }
 

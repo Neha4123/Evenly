@@ -54,7 +54,7 @@ describe('Assistant answers from the records', () => {
     });
   }
   it('leaves questions it does not fully understand to the AI', () => {
-    for (const q of ['Who paid for dinner?', 'How much did I spend this week?', 'When did Dev pay?', 'average spend per person in goa', 'Split 1200, Kabir pays 700 and I pay 500']) {
+    for (const q of ['What was our food cost like in Goa?', 'Which friend should I ask first?', 'average spend per person in goa', 'Split 1200, Kabir pays 700 and I pay 500']) {
       assert.equal(ask(q).sure, false, q);
     }
   });
@@ -79,6 +79,59 @@ describe('Assistant answers from the records', () => {
       assert.match(a.text, /\?|up to/, q);
       assert.doesNotMatch(a.text, /Nothing was saved/, q);
     }
+  });
+  const account = { name: 'Asha', email: 'asha@example.com', joinedAt: now - 19 * 864e5 };
+  const with19 = (q: string, g = groups) => answerLocally(q, g, me, null, now, account);
+  it('answers questions about the account, with or without groups', () => {
+    const day = new Date(account.joinedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+    for (const g of [groups, []]) {
+      for (const q of ['when did i join', 'When did I join Evenly', 'When did I sign up?', 'when was my account created', 'How long have I been using Evenly?']) {
+        const a = with19(q, g);
+        assert.equal(a.sure, true, q);
+        assert.ok(a.text.startsWith(`You joined Evenly on ${day}.`), a.text);
+      }
+      assert.match(with19('What is my email?', g).text, /asha@example\.com/);
+      assert.match(with19('what is my name', g).text, /Asha/);
+    }
+    assert.match(answerLocally('When did I join Evenly?', [], me, null, now).text, /can’t see your sign-up date/);
+  });
+  it('explains how to use Evenly, with or without groups', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['How do I create a group?', /“Create group”/], ['how do I join a group', /8-character/], ['How do I invite friends?', /“Invite”/],
+      ['how to add an expense', /Save expense/], ['what are the ways to split a bill', /by percentage/], ['can I scan a bill?', /Scan bill photo/],
+      ['how do I remove a friend from a group', /Has left the group/], ['How do I delete my account?', /Delete my account/], ['I forgot my password', /Forgot password/],
+      ['Can I pay with UPI?', /does not move money/], ['can I pay half', /settle a part/], ['Is Evenly free?', /free/], ['What is Evenly?', /shared costs/],
+      ['What can you do?', /who owes you/], ['what happens after 7 days', /past 7 days/],
+    ];
+    for (const g of [groups, []]) for (const [q, want] of cases) { const a = with19(q, g); assert.equal(a.sure, true, q); assert.match(a.text, want, q); }
+  });
+  it('says honestly when it cannot answer someone without groups', () => {
+    const a = with19('What is the weather?', []);
+    assert.equal(a.sure, false);
+    assert.equal(a.cannot, true);
+    assert.match(a.text, /^I can’t answer that one/);
+  });
+  it('answers about groups, people, single expenses, payments and reminders', () => {
+    const cases: Array<[string, RegExp, RegExp?]> = [
+      ['How many groups am I in?', /^You are in 4 groups/], ['Who is in Goa trip?', /4 people: you, Kabir, Meera and Rohan/], ['Is Kabir in Flat 4B?', /^No/],
+      ['Who paid for dinner?', /^Seafood dinner: ₹3,240 on .*paid by you/], ['how much was the scooter rental', /₹1,800.*paid by Kabir. Your share is ₹600/],
+      ['What was our biggest expense in Goa trip?', /^Beach house: ₹9,600/], ['how many expenses are there', /^7 expenses, ₹20,570/],
+      ['what did Kabir pay for', /Scooter rental/, /Beach house/], ['When did Dev pay?', /^Dev paid you ₹450/], ['who paid me', /Meera marked ₹1,600 to you as paid/],
+      ['When did I last remind Kabir?', /have not sent Kabir a reminder/], ['Who created Goa trip?', /was created/], ['has Kabir joined?', /has not joined with an Evenly account/],
+      ['why do I owe Tara', /^You owe Tara ₹670[\s\S]*Electricity bill in Flat 4B: Tara paid, your share is ₹1,230/],
+      ['can you tell me who owes me', /9,696\.66/], ['when was the beach house', /^Beach house/], ['cheapest expense', /./], ['average expense', /per expense/], ['payment history', /payments:/],
+    ];
+    for (const [q, want, not] of cases) { const a = with19(q); assert.equal(a.sure, true, q); assert.match(a.text, want, q); if (not) assert.doesNotMatch(a.text, not, q); }
+  });
+  it('counts expenses by period', () => {
+    const at = new Date(2026, 11, 16, 12).getTime(); // a Wednesday
+    const g = structuredClone(goa);
+    g.expenses = [['2026-12-14', 100], ['2026-12-13', 200], ['2026-11-30', 400], ['2026-12-01', 800]].map(([date, amount], i) => ({ ...goa.expenses[0], id: `x${i}`, date: String(date), amount: Number(amount) * 100, shares: { me: Number(amount) * 100 }, at }));
+    const spent = (q: string) => answerLocally(q, [g], me, null, at).text;
+    assert.match(spent('How much did I spend this week?'), /^1 expense this week, ₹100/);
+    assert.match(spent('how much did we spend last week'), /^1 expense last week, ₹200/);
+    assert.match(spent('how much did we spend last month'), /^1 expense last month, ₹400/);
+    assert.match(spent('expenses this month'), /^3 expenses this month, ₹1,100/);
   });
   it('says so when there are no groups', () => assert.match(ask('Who owes me?', null, []).text, /don’t have any groups/));
 });
