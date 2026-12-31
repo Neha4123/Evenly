@@ -35,7 +35,7 @@ import {
   sanitizeOtpDigit,
   WHATSAPP_CONSENT_LABEL,
 } from '../../utils/onboarding';
-import { TEST_INTRO, TEST_MODE } from '../../utils/testing';
+import { TEST_MODE } from '../../utils/testing';
 import { Avatar } from '../ui/Avatar';
 import { AuroraBg, Magnet } from '../ui/MotionBits';
 import { Turnstile, type TurnstileStatus } from '../ui/Turnstile';
@@ -67,14 +67,6 @@ function InviteNotice({ code }: { code: string | null }) {
       ask to join with code {formatCode(code)}.
     </div>
   );
-}
-
-function TestNotice() {
-  return TEST_MODE ? (
-    <div className="banner" role="note">
-      {TEST_INTRO}
-    </div>
-  ) : null;
 }
 
 const BOT_CHECK_WAIT = 'Please finish the security check above, then try again.';
@@ -466,7 +458,6 @@ export function OnboardingScreen() {
                 : 'Welcome back.'}
             </p>
           ) : null}
-          {route.authMode === 'signup' ? <TestNotice /> : null}
           <InviteNotice code={route.joinCode} />
           {!isSupabaseConfigured ? (
             <p className="small muted">
@@ -670,7 +661,6 @@ export function OnboardingScreen() {
             Evenly keeps expenses, balances, and friendly reminders clear for friends, roommates,
             and travel groups.
           </p>
-          <TestNotice />
           <InviteNotice code={route.joinCode} />
           <Card className="how">
             <div>
@@ -693,8 +683,7 @@ export function OnboardingScreen() {
             </div>
             <div>
               <span>
-                <strong>Settle together</strong> — One friend simulates the settlement and the other
-                confirms it.
+                <strong>Settle together</strong> — One friend marks it paid and the other confirms it.
               </span>
             </div>
           </Card>

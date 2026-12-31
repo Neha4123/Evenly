@@ -25,7 +25,7 @@ import {
   waPhone,
 } from '../../utils/format';
 import { calc, DAY, dueWhen, fmt, live, lots, remainingToPay, toPaise } from '../../utils/ledger';
-import { SIMULATE_ASK, SIMULATED } from '../../utils/testing';
+import { PAID_ASK } from '../../utils/testing';
 import { Avatar } from './Avatar';
 import { askDevicePermission, devicePermission, playChime } from '../../lib/notify';
 import { AnimatedList, FocusIn, SpotlightCard, SquishSwitch, StarBorder } from './MotionBits';
@@ -732,7 +732,7 @@ export function HowWorkedOut({ group, otherId }: { group: Group; otherId: string
               return (
                 <tr key={s.id}>
                   <td>
-                    {youPaid ? 'You settled' : `${name} settled`} <span className="muted">(simulated, {fmtDate(s.confirmedAt || s.at)})</span>
+                    {youPaid ? 'You paid' : `${name} paid`} <span className="muted">({fmtDate(s.confirmedAt || s.at)})</span>
                   </td>
                   <td className={youPaid ? 'pos' : 'owe'}>
                     {youPaid ? '+' : '−'}
@@ -1027,8 +1027,8 @@ export function BalanceRow({
       {inClaims.map((s) => (
         <div key={s.id} className="pend">
           <div>
-            <strong>{other.name} simulated a settlement of {fmt(s.amount)}</strong>
-            <div className="small">No real money moved. Confirm to update both balances.</div>
+            <strong>{other.name} marked {fmt(s.amount)} as paid</strong>
+            <div className="small">Confirm to update both balances.</div>
           </div>
           <div className="acts">
             <button
@@ -1036,7 +1036,7 @@ export function BalanceRow({
               className="btn sm"
               onClick={() => confirmSettlement(group.id, s.id)}
             >
-              Confirm settlement
+              Confirm received
             </button>
             <button
               type="button"
@@ -1056,7 +1056,7 @@ export function BalanceRow({
         <div key={s.id} className="pend">
           <div>
             <strong>Waiting for {other.name} to confirm {fmt(s.amount)}</strong>
-            <div className="small">{SIMULATED} · {fmtDate(s.at)}</div>
+            <div className="small">Marked paid {fmtDate(s.at)}</div>
           </div>
           <div className="acts">
             <button
@@ -1107,7 +1107,7 @@ export function BalanceRow({
             className="btn sm"
             onClick={() => setPanel(panel === 'pay' ? null : 'pay')}
           >
-            Simulate Settlement
+            Mark as paid
           </button>
         ) : pair.net > 0 ? (
           <>
@@ -1116,7 +1116,7 @@ export function BalanceRow({
               className="btn sm"
               onClick={() => setPanel(panel === 'receive' ? null : 'receive')}
             >
-              Record simulated settlement
+              Record as received
             </button>
             <button
               type="button"
@@ -1146,10 +1146,10 @@ export function BalanceRow({
             </p>
           ) : null}
           <p className="small muted">
-            {SIMULATE_ASK}
+            {PAID_ASK}
           </p>
           <div className="field">
-            <label>Amount to settle with {other.name} (₹)</label>
+            <label>Amount you paid {other.name} (₹)</label>
             <input
               type="number"
               inputMode="decimal"
@@ -1167,7 +1167,7 @@ export function BalanceRow({
                 setPanel(null);
               }}
             >
-              Yes, simulate {toPaise(amt) ? fmt(toPaise(amt)) : ''}
+              Yes, mark {toPaise(amt) ? fmt(toPaise(amt)) : ''} as paid
             </button>
             <button type="button" className="btn ghost sm" onClick={() => setPanel(null)}>
               Cancel
@@ -1178,9 +1178,9 @@ export function BalanceRow({
 
       {panel === 'receive' ? (
         <div className="panel">
-          <p className="small muted">{SIMULATE_ASK}</p>
+          <p className="small muted">{PAID_ASK}</p>
           <div className="field">
-            <label>Amount {other.name} settles with you (₹)</label>
+            <label>Amount {other.name} paid you (₹)</label>
             <input
               type="number"
               inputMode="decimal"

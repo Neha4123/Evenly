@@ -342,7 +342,7 @@ export function MembersScreen({ groupId }: { groupId: string }) {
           ) : (
             <div className="stack" style={{ gap: 8 }}>
               <p className="small owe">
-                Leave “{group.name}”? Make sure all simulated settlements waiting for confirmation are resolved first.
+                Leave “{group.name}”? Make sure all payments waiting for confirmation are resolved first.
               </p>
               <div className="acts">
                 <button

@@ -498,7 +498,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.from,
           at: s.at,
           g: g.id,
-          text: `${nameOf(s.from)} simulated a settlement of ${fmt(s.amount)} in ${g.name}. Confirm it to update your balance. No real money is involved.`,
+          text: `${nameOf(s.from)} marked ${fmt(s.amount)} as paid in ${g.name}. Confirm it to update your balance.`,
         });
       }
       if (s.status === 'confirmed' && s.from === me && s.confirmedAt && now - s.confirmedAt < 14 * DAY) {
@@ -508,7 +508,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.confirmedAt,
           g: g.id,
-          text: `${nameOf(s.to)} confirmed your simulated settlement of ${fmt(s.amount)} in ${g.name}.`,
+          text: `${nameOf(s.to)} confirmed your payment of ${fmt(s.amount)} in ${g.name}.`,
         });
       }
       if (s.undoneAt && s.from === me && now - s.undoneAt < 14 * DAY) {
@@ -518,7 +518,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.undoneAt,
           g: g.id,
-          text: `${nameOf(s.to)} took back the confirmation of your simulated ${fmt(s.amount)} settlement in ${g.name}. It no longer counts.`,
+          text: `${nameOf(s.to)} took back the confirmation of your ${fmt(s.amount)} payment in ${g.name}. It no longer counts.`,
         });
       } else if (s.status === 'rejected' && s.from === me && s.rejectedAt && now - s.rejectedAt < 14 * DAY) {
         out.push({
@@ -527,7 +527,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
           who: s.to,
           at: s.rejectedAt,
           g: g.id,
-          text: `${nameOf(s.to)} did not confirm your simulated settlement of ${fmt(s.amount)} in ${g.name}.${s.note ? ` Note: “${s.note}”` : ''}`,
+          text: `${nameOf(s.to)} did not confirm your payment of ${fmt(s.amount)} in ${g.name}.${s.note ? ` Note: “${s.note}”` : ''}`,
         });
       }
     });
@@ -607,7 +607,7 @@ export function alerts(groups: Group[], now: number, meOf: (g: Group) => string)
         who: from?.id,
         at: r.at,
         g: g.id,
-        text: `${from?.name || 'A friend'} sent you a friendly test reminder${open ? ` about ${fmt(-open.net)}` : ''} in ${g.name}. No real money is involved.`,
+        text: `${from?.name || 'A friend'} sent you a friendly reminder${open ? ` about ${fmt(-open.net)}` : ''} in ${g.name}.`,
       });
     });
 

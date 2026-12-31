@@ -65,11 +65,11 @@ describe('Splits, corrections and an ended session', () => {
     await B.getByText(/₹583\.3[34]/).first().waitFor();
   });
   it('SPL-06 a settlement the other person says did not happen is declined and the balance stays', async () => {
-    await open(B, `/groups/${gid}`); await B.getByRole('button', { name: 'Simulate Settlement', exact: true }).first().click();
+    await open(B, `/groups/${gid}`); await B.getByRole('button', { name: 'Mark as paid', exact: true }).first().click();
     await B.locator('.panel button.btn').first().click(); await until('the settlement', () => sql(`select count(*) from settlements where group_id='${gid}'`) === '1');
     await open(A, `/groups/${gid}`); await A.getByRole('button', { name: 'Not yet', exact: true }).first().click(); await A.locator('.panel button.btn').first().click();
     await until('declined', () => !['claimed', 'confirmed'].includes(sql(`select status from settlements where group_id='${gid}'`)));
-    await open(B, `/groups/${gid}`); await B.getByText(/₹583\.3[34]/).first().waitFor(); await B.getByRole('button', { name: 'Simulate Settlement', exact: true }).first().waitFor();
+    await open(B, `/groups/${gid}`); await B.getByText(/₹583\.3[34]/).first().waitFor(); await B.getByRole('button', { name: 'Mark as paid', exact: true }).first().waitFor();
   });
   it('SPL-07 Back closes one page at a time and a refresh keeps the page', async () => {
     await open(A, '/groups'); await A.getByText('Flat').first().click(); await A.waitForURL(`**/groups/${gid}`); await A.reload(); await A.getByText('Wifi').first().waitFor();

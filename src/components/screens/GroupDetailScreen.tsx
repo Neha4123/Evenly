@@ -13,7 +13,6 @@ import {
 } from '../../store/evenlyStore';
 import { fmtDate } from '../../utils/format';
 import { fmt, ledger, pairs } from '../../utils/ledger';
-import { SIMULATED } from '../../utils/testing';
 import type { Settlement } from '../../types/evenly';
 import { Counter, DotGrid } from '../ui/MotionBits';
 import {
@@ -206,7 +205,7 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
                         {s.from === me ? 'You' : from.name} → {s.to === me ? 'You' : to.name}
                       </strong>
                       <div className="small muted">
-                        {SIMULATED} · {fmtDate(settledAt(s))}
+                        {fmtDate(settledAt(s))}
                         {s.ageDays != null ? ` · day ${s.ageDays}` : ''}
                       </div>
                     </div>

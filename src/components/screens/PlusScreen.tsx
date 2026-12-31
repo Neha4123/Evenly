@@ -174,7 +174,7 @@ export function PlusScreen() {
               className="btn wide"
               onClick={openCheckoutStep}
             >
-              Continue to simulated checkout ({activePlan.priceDisplay}
+              Continue ({activePlan.priceDisplay}
               {activePlan.cadence})
             </button>
           </Magnet>
@@ -193,7 +193,7 @@ export function PlusScreen() {
             <i className="on" />
             <i className="on" />
           </div>
-          <span className="plus-badge plus-badge--ai">Step 2 of 2 · Simulated checkout</span>
+          <span className="plus-badge plus-badge--ai">Step 2 of 2 · No payment</span>
           <h1 className="title" style={{ fontSize: 28 }}>
             Review demo upgrade
           </h1>

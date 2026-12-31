@@ -81,7 +81,7 @@ describe('Evenly Plus pricing and tools logic', () => {
       assert.match(msg, /₹1,200/);
       assert.match(msg, /9 days/);
       assert.doesNotMatch(msg, /asha@okaxis/);
-      assert.match(msg, /don’t send real money/);
+      assert.doesNotMatch(msg, /test mode|real money|simulat/i);
     }
     assert.equal(isReminderTone('aggressive'), false);
   });

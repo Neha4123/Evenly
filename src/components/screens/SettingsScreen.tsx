@@ -34,7 +34,7 @@ import { Card, FieldError, Icon, Modal, ProfileBack, SectionTitle, Title, Device
 
 const PREF_DESC: Record<string, string> = {
   expense: 'When someone adds, edits, or cancels a bill',
-  confirm: 'When a settlement is simulated, confirmed, or turned down',
+  confirm: 'When a payment is marked, confirmed, or turned down',
   reminder: 'Gentle pings on open balances after 3 days',
   deadline: 'Approaching and past 7-day reminders',
   invite: 'When friends join your group or ask to join',
