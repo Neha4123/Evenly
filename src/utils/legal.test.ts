@@ -22,9 +22,9 @@ import {
 
 describe('Legal consent, versioning & account deletion helpers', () => {
   it('uses exact approved copy, versions, age eligibility, and support contact', () => {
-    assert.equal(TERMS_VERSION, 'v1.0');
-    assert.equal(PRIVACY_VERSION, 'v1.0');
-    assert.equal(LEGAL_LAST_UPDATED, '30 December 2026');
+    assert.equal(TERMS_VERSION, 'v1.1');
+    assert.equal(PRIVACY_VERSION, 'v1.1');
+    assert.equal(LEGAL_LAST_UPDATED, '31 December 2026');
     assert.equal(MIN_ELIGIBLE_AGE, 18);
     assert.equal(SUPPORT_EMAIL, 'neha.r.connect@gmail.com');
     assert.equal(
@@ -71,8 +71,8 @@ describe('Legal consent, versioning & account deletion helpers', () => {
     });
     assert.equal(success.ok, true);
     if (success.ok) {
-      assert.equal(success.payload.termsVersion, 'v1.0');
-      assert.equal(success.payload.privacyVersion, 'v1.0');
+      assert.equal(success.payload.termsVersion, 'v1.1');
+      assert.equal(success.payload.privacyVersion, 'v1.1');
       assert.equal(success.payload.ageConfirmed, true);
       assert.equal(success.payload.consentStatus, 'accepted');
       assert.equal(success.payload.source, 'signup');
@@ -105,27 +105,30 @@ describe('Legal consent, versioning & account deletion helpers', () => {
   });
 
   it('parses metadata/profile agreements strictly without fabricating missing fields', () => {
-    assert.equal(parseMetadataConsent({ terms_version: 'v1.0', privacy_version: 'v1.0' }), null);
+    assert.equal(parseMetadataConsent({ terms_version: 'v1.1', privacy_version: 'v1.1' }), null);
     const parsedMeta = parseMetadataConsent({
-      terms_version: 'v1.0',
-      privacy_version: 'v1.0',
+      terms_version: 'v1.1',
+      privacy_version: 'v1.1',
       age_confirmed: true,
       consent_source: 'signup',
     });
     assert.ok(parsedMeta);
     assert.equal(hasCurrentConsent(parsedMeta), true);
 
+    const previous = parseProfileAgreement({ termsVersion: 'v1.0', privacyVersion: 'v1.0', at: 100 });
+    assert.equal(getConsentGateReason(previous), 'updated');
+
     const legacy = parseProfileAgreement({ version: '2026-12-24', at: 100 });
     assert.ok(legacy);
     assert.equal(getConsentGateReason(legacy), 'updated');
 
-    const v1Profile = parseProfileAgreement({
-      version: '2026-12-30',
-      termsVersion: 'v1.0',
-      privacyVersion: 'v1.0',
+    const currentProfile = parseProfileAgreement({
+      version: '2026-12-31',
+      termsVersion: 'v1.1',
+      privacyVersion: 'v1.1',
       at: 200,
     });
-    assert.equal(getConsentGateReason(v1Profile), 'none');
+    assert.equal(getConsentGateReason(currentProfile), 'none');
   });
 
   it('prevents duplicate consent submissions and validates backend RPC arguments', () => {
@@ -141,17 +144,17 @@ describe('Legal consent, versioning & account deletion helpers', () => {
     assert.equal(shouldSkipDuplicateConsentWrite({ inFlight: false, existing: null }), false);
 
     assert.equal(
-      validateConsentRpcArgs({ termsVersion: 'v1.0', privacyVersion: 'v1.0', ageConfirmed: false }).ok,
+      validateConsentRpcArgs({ termsVersion: 'v1.1', privacyVersion: 'v1.1', ageConfirmed: false }).ok,
       false
     );
     assert.equal(
-      validateConsentRpcArgs({ termsVersion: 'v0.9', privacyVersion: 'v1.0', ageConfirmed: true }).ok,
+      validateConsentRpcArgs({ termsVersion: 'v0.9', privacyVersion: 'v1.1', ageConfirmed: true }).ok,
       false
     );
     assert.equal(
       validateConsentRpcArgs({
-        termsVersion: 'v1.0',
-        privacyVersion: 'v1.0',
+        termsVersion: 'v1.1',
+        privacyVersion: 'v1.1',
         ageConfirmed: true,
         source: 'oauth',
       }).ok,

@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { MAX_EXACT_PAISE, parseBillAmount } from './src/utils/bill.ts';
+import { PRIVACY_VERSION, TERMS_VERSION } from './src/utils/legal.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -510,7 +511,7 @@ async function createServer() {
         message: 'Please accept the Terms of Use and Privacy Policy to continue.',
       });
     }
-    if (termsVersion !== 'v1.0' || privacyVersion !== 'v1.0') {
+    if (termsVersion !== TERMS_VERSION || privacyVersion !== PRIVACY_VERSION) {
       return res.status(400).json({
         code: 'version_mismatch',
         message: 'Please review and accept the latest Terms of Use and Privacy Policy.',
