@@ -16,6 +16,8 @@
 --   6. Preserves all existing application data, groups, expenses, settlements, and RLS policies.
 
 -- 0. Projects that came through upgrade_existing.sql do not have this table yet
+begin; -- all or nothing: if any line fails, none of this file is kept
+
 create table if not exists public.app_admins (
   user_id uuid primary key references auth.users(id) on delete cascade,
   email text not null unique,
@@ -142,3 +144,5 @@ create trigger on_auth_user_admin_sync
 
 -- 7. Ensure admin-only analytics RPC rejects every non-admin user
 -- (Existing scoreboard_totals and admin_notification_overview already call public.is_admin().)
+
+commit;
