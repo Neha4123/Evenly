@@ -60,7 +60,9 @@ import {
   setPref,
   todayIso,
   uid,
+  waPhone,
 } from '../utils/format';
+import { INVITED_KEY, noteJustMade } from '../utils/invited';
 import {
   canUseSamplePreview,
   canViewAdminFeatures,
@@ -98,6 +100,7 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   getResendRemainingSec,
   normalizeOptionalPhone,
+  requirePhone,
   OTP_RESEND_COOLDOWN_SEC,
   validateOtpCode,
   validateWhatsAppConsentUpdate,
@@ -1843,11 +1846,8 @@ export async function signUpWithEmail(
   if (!consentCheck.ok) return { error: consentCheck.error };
   if (!cleanName) return { error: 'Enter your full name to continue.' };
   if (!isValidEmail(cleanEmail)) return { error: 'Enter a valid email address.' };
-  const phoneCheck = normalizeOptionalPhone(phoneRaw);
+  const phoneCheck = requirePhone(phoneRaw);
   if (phoneCheck.error) return { error: phoneCheck.error };
-  if (whatsappConsent && !phoneCheck.e164) {
-    return { error: 'Enter a valid phone number if you want WhatsApp updates, or leave the box unchecked.' };
-  }
   if (!password || password.length < 8) return { error: 'Use a password of at least 8 characters.' };
   if (!supabase) await loadRuntimeSupabaseConfig();
   if (!supabase) return { error: 'Live accounts require Supabase environment variables.' };
@@ -2046,6 +2046,7 @@ async function endSession() {
   if (done?.error) await supabase?.auth.signOut({ scope: 'local' }).catch(() => {});
   // The next person on this device must not see the last one's phone number and choices.
   localStorage.removeItem(NOTIF_PREFS_KEY);
+  localStorage.removeItem(INVITED_KEY);
   state = { ...state, notificationPrefs: loadLocalNotifPrefs() };
 }
 
@@ -2128,7 +2129,8 @@ export async function requestToJoinGroup(rawCode: string, note = ''): Promise<st
   }
 }
 
-export async function answerJoinRequest(reqId: string, accept: boolean): Promise<string> {
+/** memberId: the person already added by name who is now joining, so they are not listed twice. */
+export async function answerJoinRequest(reqId: string, accept: boolean, memberId = ''): Promise<string> {
   const req = state.requests.find((r) => r.id === reqId);
   if (!req) return 'Join request not found.';
 
@@ -2137,6 +2139,7 @@ export async function answerJoinRequest(reqId: string, accept: boolean): Promise
       const { error } = await supabase.rpc('answer_request', {
         p_req_id: reqId,
         p_accept: accept,
+        ...(accept && memberId ? { p_member_id: memberId } : {}),
       });
       if (error) {
         const msg = 'Could not review that join request right now.';
@@ -3282,7 +3285,8 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
     id: uid(),
     name: cleanName,
     me: 'me',
-    code: genCode(),
+    // The server gives the real code. Until then there is none, so that nobody shares one that will not work.
+    code: supabase && state.userId ? '' : genCode(),
     invite: true,
     inviteUntil: now + 30 * DAY,
     owner: state.userId || 'me',
@@ -3338,6 +3342,7 @@ export function createGroup(name: string, friends: Array<{ name: string; phone?:
       });
   }
 
+  if (members.length > 1) noteJustMade(g.id);
   setFlash(`Created “${g.name}”.`);
   openGroup(g.id);
   return g;
@@ -3356,9 +3361,11 @@ export function renameGroup(groupId: string, name: string) {
   setFlash('Group renamed.');
 }
 
-export function addMember(groupId: string, name: string, phone = '', upi = ''): string {
+export function addMember(groupId: string, name: string, phone: string, upi = ''): string {
   const cleanName = sanitizeText(name, 80);
   if (!cleanName) return 'Enter your friend’s name.';
+  const phoneCheck = requirePhone(phone, 'their');
+  if (phoneCheck.error) return phoneCheck.error;
   const cleanUpi = sanitizeText(upi, 80);
   const err = checkUpi(cleanUpi);
   if (err) return err;
@@ -3368,6 +3375,8 @@ export function addMember(groupId: string, name: string, phone = '', upi = ''): 
   if (gCheck.members.some((m) => !m.inactive && m.name.trim().toLowerCase() === cleanName.toLowerCase())) {
     return `${cleanName} is already in this group. Add a last initial to tell them apart.`;
   }
+  const sameNumber = gCheck.members.find((m) => !m.inactive && waPhone(m.phone) === waPhone(phoneCheck.e164));
+  if (sameNumber) return `${sameNumber.name} is already in this group with that number.`;
 
   updateData(
     (d) => {
@@ -3379,7 +3388,7 @@ export function addMember(groupId: string, name: string, phone = '', upi = ''): 
       g.members.push({
         id: uid(),
         name: cleanName,
-        phone: sanitizeText(phone, 24),
+        phone: phoneCheck.e164,
         upi: cleanUpi,
         avatar: { k: k % AVATARS.count },
       });
@@ -3397,6 +3406,11 @@ export function updateMember(groupId: string, memberId: string, patch: Partial<M
   }
   if (patch.name !== undefined && !sanitizeText(patch.name, 80)) {
     return 'Name cannot be empty.';
+  }
+  if (patch.phone !== undefined) {
+    const check = requirePhone(patch.phone, 'their');
+    if (check.error) return check.error;
+    patch = { ...patch, phone: check.e164 };
   }
   updateData(
     (d) => {

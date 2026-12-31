@@ -77,12 +77,12 @@ const TOPICS: Array<[RegExp, string]> = [
   [/\b(dark|light) ?(mode|theme)\b|\b(theme|appearance)\b/, 'Open Profile, then Settings, and pick Light, Dark or System under Appearance.'],
   [/\b(notifications?|sounds?|alerts?)\b/, 'Tap the bell to see your notifications. To choose which ones you get, or to turn sound on or off, open Profile, then Settings.'],
 
-  [/\b(remove|delete|kick)\b.*\b(someone|person|people|friends?|members?)\b/, 'Open the group, tap “Invite” to see its people, and choose the person. Someone who is part of an expense or payment is marked as “Has left the group” instead, so balances stay right.'],
-  [/\b(delete|remove)\b.*\bgroup\b(?!.*\bfrom\b)/, 'Only the person who created a group can delete it. Open the group, tap “Invite” to see its people, and choose “Delete this group” at the bottom. This removes all of its expenses.'],
-  [/\b(leave|exit|quit)\b.*\bgroup\b/, 'Open the group, tap “Invite” to see its people, and choose “Leave this group” at the bottom. Payments waiting for confirmation have to be sorted out first. The person who created the group can’t leave it.'],
-  [/\b(rename|change|edit)\b.*\bgroup('s)?\b/, 'Open the group, tap “Invite” to see its people, and change the name under “Rename group”.'],
-  [/\b(invit(e|es|ing|ation)|share)\b.*\b(someone|person|people|friends?|members?|link|code|group|them|whatsapp)\b|\binvite\b|\b(group|invite) (code|link)\b/, 'Open the group and tap “Invite”. You can copy the link or share it on WhatsApp. Your friend opens it, or types the 8-character code under Groups.'],
-  [/\badd\b.*\b(someone|person|people|friends?|members?|flatmates?|roommates?)\b/, 'Open the group and tap “Invite”. Type a name under “Add someone”, or send your friend the invite link so they can join themselves.'],
+  [/\b(remove|delete|kick)\b.*\b(someone|person|people|friends?|members?)\b/, 'Open the group, tap “People”, and choose the person. Someone who is part of an expense or payment is marked as “Has left the group” instead, so balances stay right.'],
+  [/\b(delete|remove)\b.*\bgroup\b(?!.*\bfrom\b)/, 'Only the person who created a group can delete it. Open the group, tap “People”, and choose “Delete this group” at the bottom. This removes all of its expenses.'],
+  [/\b(leave|exit|quit)\b.*\bgroup\b/, 'Open the group, tap “People”, and choose “Leave this group” at the bottom. Payments waiting for confirmation have to be sorted out first. The person who created the group can’t leave it.'],
+  [/\b(rename|change|edit)\b.*\bgroup('s)?\b/, 'Open the group, tap “People”, and change the name under “Rename group”.'],
+  [/\b(invit(e|es|ing|ation)|share)\b.*\b(someone|person|people|friends?|members?|link|code|group|them|whatsapp)\b|\binvite\b|\b(group|invite) (code|link)\b/, 'Open the group and tap “+ Add”. Type your friend’s name and WhatsApp number, and WhatsApp opens with a welcome message and the group link. Press Send there. To copy the link or code instead, tap “People”.'],
+  [/\badd\b.*\b(someone|person|people|friends?|members?|flatmates?|roommates?)\b/, 'Open the group and tap “+ Add”. Type their name and WhatsApp number. WhatsApp then opens with a welcome message and the group link, ready for you to send.'],
   [/\b(join|enter|accept)\b.*\b(group|code|invite|invitation|friends?)\b/, 'Open Groups, type the 8-character code under “Join a group” and tap Find. You can also open the invite link your friend sent. The person who created the group then accepts you.'],
   [/\b(create|make|start|new|add|set up|open)\b.*\bgroup\b/, 'Open Groups, type a name under “Create a group”, add your friends and tap “Create group”.'],
 

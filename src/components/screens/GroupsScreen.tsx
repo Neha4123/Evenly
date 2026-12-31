@@ -25,6 +25,7 @@ export function GroupsScreen() {
   const [name, setName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
   const [error, setError] = useState('');
+  const [halfTyped, setHalfTyped] = useState('');
   const [joinCode, setJoinCode] = useState(route.joinCode ? formatCode(route.joinCode) : '');
   const [joinMsg, setJoinMsg] = useState('');
   const [joinErr, setJoinErr] = useState('');
@@ -52,6 +53,10 @@ export function GroupsScreen() {
     e.preventDefault();
     if (!name.trim()) {
       setError('Give your group a name (like Goa trip or Flat 4B).');
+      return;
+    }
+    if (halfTyped) {
+      setError(halfTyped);
       return;
     }
     setError('');
@@ -166,7 +171,8 @@ export function GroupsScreen() {
 
       <JoinRequestsBanner
         requests={requests}
-        onAccept={(r) => void answerJoinRequest(r.id, true)}
+        groups={data.groups}
+        onAccept={(r, memberId) => void answerJoinRequest(r.id, true, memberId)}
         onDecline={(r) => void answerJoinRequest(r.id, false)}
       />
 
@@ -194,7 +200,7 @@ export function GroupsScreen() {
               onChange={(e) => setName(e.target.value)}
             />
           </div>
-          <FriendsInput friends={friends} onChange={setFriends} />
+          <FriendsInput friends={friends} onChange={setFriends} onHalfTyped={setHalfTyped} />
           <FieldError message={error} />
           <button type="submit" className="btn wide">
             Create group

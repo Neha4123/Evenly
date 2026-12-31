@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   effectiveIsAdmin,
   meOf,
@@ -11,9 +11,10 @@ import {
   undoConfirmation,
   useStore,
 } from '../../store/evenlyStore';
-import { fmtDate } from '../../utils/format';
+import { fmtDate, inviteOpen } from '../../utils/format';
 import { fmt, ledger, pairs } from '../../utils/ledger';
 import type { Settlement } from '../../types/evenly';
+import { AddPersonForm, InviteFriendsCard, InviteLinkBox } from '../ui/InvitePeople';
 import { Counter, DotGrid } from '../ui/MotionBits';
 import {
   BalanceRow,
@@ -28,6 +29,7 @@ const settledAt = (s: Settlement) => s.confirmedAt || s.rejectedAt || s.at;
 export function GroupDetailScreen({ groupId }: { groupId: string }) {
   const { data, route, samplePreviewActive } = useStore();
   const group = data.groups.find((g) => g.id === groupId);
+  const [adding, setAdding] = useState(false);
 
   const stats = useMemo(() => {
     if (!group) return { net: 0, owedToMe: 0, iOwe: 0, hasLate: false, pairList: [] };
@@ -80,16 +82,38 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         <button type="button" className="link" onClick={() => navTo('groups')}>
           ← All groups
         </button>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={() => openMembersSheet(group.id)}
-        >
-          People ({group.members.length})
-        </button>
+        <div className="acts">
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => openMembersSheet(group.id)}
+          >
+            People ({group.members.length})
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            aria-label="Add a person"
+            aria-expanded={adding}
+            onClick={() => setAdding((v) => !v)}
+          >
+            + Add
+          </button>
+        </div>
       </div>
 
       <Title text={group.name} />
+
+      {adding ? (
+        <Card className="stack">
+          <SectionTitle>Add a person</SectionTitle>
+          <AddPersonForm group={group} onClose={() => setAdding(false)} />
+          {inviteOpen(group) ? <SectionTitle>Or share the link or code</SectionTitle> : null}
+          <InviteLinkBox group={group} />
+        </Card>
+      ) : (
+        <InviteFriendsCard group={group} />
+      )}
 
       {effectiveIsAdmin() && samplePreviewActive && data.profile.demo && sharedCount <= 1 ? (
         <div className="card sage as">
@@ -110,18 +134,14 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
         </div>
       ) : null}
 
-      {sharedCount <= 1 ? (
-        <div className="banner line" style={{ alignItems: 'center' }}>
-          <span>Only you are using this group so far. Invite friends to share expenses live.</span>
-          <button
-            type="button"
-            className="link small"
-            style={{ whiteSpace: 'nowrap' }}
-            onClick={() => openMembersSheet(group.id)}
-          >
-            Invite →
-          </button>
-        </div>
+      {sharedCount <= 1 && !adding && inviteOpen(group) ? (
+        <Card className="stack">
+          <div>
+            <SectionTitle>Invite link and code</SectionTitle>
+            <p className="small muted">Only you are using this group so far.</p>
+          </div>
+          <InviteLinkBox group={group} />
+        </Card>
       ) : null}
 
       <div className={`hero ${stats.hasLate ? 'late' : ''}`}>

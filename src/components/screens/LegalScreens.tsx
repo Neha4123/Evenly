@@ -70,8 +70,9 @@ const PRIVACY: Section[] = [
     title: 'What we keep',
     body: (
       <p>
-        Your name, email, picture, phone number if added, groups, expenses, payments, reminders and
-        settings. A friend can add your name and phone number before you join. We may count how often
+        Your name, email, picture, WhatsApp number, groups, expenses, payments, reminders and
+        settings. A friend can add your name and number before you join, to invite you on WhatsApp.
+        They send that message themselves. We may count how often
         features are used. We use all this to run Evenly, and there are no ads.
       </p>
     ),
@@ -80,7 +81,7 @@ const PRIVACY: Section[] = [
     title: 'Who can see it',
     body: (
       <p>
-        People in your group see your name, picture, phone number if saved there, and the group’s
+        People in your group see your name, picture, WhatsApp number and the group’s
         records. We may open records to fix problems. Supabase (database, in Ireland), Render
         (website), Cloudflare (sign-up check) and Google (AI) handle data for us.
       </p>

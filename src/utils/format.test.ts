@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checkUpi,
+  inviteOpen,
+  inviteText,
   formatCode,
   isValidEmail,
   isValidIsoDate,
@@ -45,4 +47,21 @@ test('checkUpi, formatCode, normalizeCode, and validation helpers behave cleanly
   assert.equal(isValidIsoDate('2026-12-30'), true);
   assert.equal(isValidIsoDate('2026-02-30'), false);
   assert.equal(sanitizeText('  hello\x00world  ', 10), 'hello worl');
+});
+
+test('the invite carries a welcome, the link and the code, also through a WhatsApp link', () => {
+  const text = inviteText({ friend: 'Kabir & Co', sender: 'Asha', group: 'Goa #1', code: 'ABCDEFGH', origin: 'https://x.test' });
+  assert.match(text, /^Hi Kabir & Co! This is Asha\. Welcome to our group “Goa #1”/);
+  assert.match(text, /https:\/\/x\.test\/#join=ABCDEFGH/);
+  assert.match(text, /ABCD-EFGH/);
+  const url = new URL(waUrl('+919876543210', text));
+  assert.equal(url.pathname, '/919876543210');
+  assert.equal(url.searchParams.get('text'), text);
+});
+
+test('no invite goes out while the link is paused, expired or not made yet', () => {
+  assert.equal(inviteOpen({ code: 'ABCDEFGH' }), true);
+  assert.equal(inviteOpen({ code: '' }), false);
+  assert.equal(inviteOpen({ code: 'ABCDEFGH', invite: false }), false);
+  assert.equal(inviteOpen({ code: 'ABCDEFGH', inviteUntil: 5 }, 6), false);
 });

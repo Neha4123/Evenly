@@ -32,6 +32,7 @@ import {
   getResendRemainingSec,
   OTP_LENGTH,
   OTP_RESEND_COOLDOWN_SEC,
+  requirePhone,
   sanitizeOtpDigit,
   WHATSAPP_CONSENT_LABEL,
 } from '../../utils/onboarding';
@@ -90,6 +91,7 @@ export function OnboardingScreen() {
   const [busy, setBusy] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [friends, setFriends] = useState<Array<{ name: string; phone: string }>>([]);
+  const [halfTyped, setHalfTyped] = useState('');
 
   // Auth form fields (restored from in-memory draft when returning from Terms/Privacy)
   const [email, setEmail] = useState(initialDraft.email);
@@ -500,14 +502,15 @@ export function OnboardingScreen() {
 
               {isSignUp ? (
                 <div className="field">
-                  <label htmlFor="auth-phone">Phone number (optional)</label>
+                  <label htmlFor="auth-phone">WhatsApp number</label>
                   <input
                     id="auth-phone"
                     type="tel"
                     autoComplete="tel"
                     value={signupPhone}
                     onChange={(e) => setSignupPhoneTracked(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    placeholder="98765 43210"
+                    required
                   />
                 </div>
               ) : null}
@@ -727,7 +730,7 @@ export function OnboardingScreen() {
             />
           </div>
           <div className="field">
-            <label htmlFor="ob-phone">WhatsApp number (optional)</label>
+            <label htmlFor="ob-phone">WhatsApp number</label>
             <input
               id="ob-phone"
               type="tel"
@@ -764,6 +767,12 @@ export function OnboardingScreen() {
                 setErr('Enter your name to continue.');
                 return;
               }
+              const phoneCheck = requirePhone(phone);
+              if (phoneCheck.error) {
+                setErr(phoneCheck.error);
+                document.getElementById('ob-phone')?.focus();
+                return;
+              }
               if (!privacy || !terms) {
                 setErr(CONSENT_REQUIRED_ERROR);
                 document.getElementById('ob-legal-consent')?.focus();
@@ -771,7 +780,7 @@ export function OnboardingScreen() {
               }
               const upiErr = updateProfile({
                 name: name.trim(),
-                phone: phone.trim(),
+                phone: phoneCheck.e164,
                 upi: upi.trim(),
                 avatar: { k: avatarK },
                 agreed: {
@@ -811,11 +820,16 @@ export function OnboardingScreen() {
               onChange={(e) => setGroupName(e.target.value)}
             />
           </div>
-          <FriendsInput friends={friends} onChange={setFriends} />
+          <FriendsInput friends={friends} onChange={setFriends} onHalfTyped={setHalfTyped} />
+          <FieldError message={err} />
           <button
             type="button"
             className="btn wide"
             onClick={() => {
+              if (groupName.trim() && halfTyped) {
+                setErr(halfTyped);
+                return;
+              }
               updateProfile({ onboarded: true });
               if (groupName.trim()) {
                 createGroup(groupName, friends);
